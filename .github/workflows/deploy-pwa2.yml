@@ -12,5 +12,5 @@ jobs:
           echo "apps/pwa production deploys now run in Cloudflare Pages."
           echo "Production branch: main"
           echo "Build root: repository root"
-          echo "Build command: npm ci && npm run build:pwa2"
+          echo "Build command: pnpm install --frozen-lockfile && pnpm run build:pwa2"
           echo "Build output: apps/pwa/dist"

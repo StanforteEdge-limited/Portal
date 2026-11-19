@@ -1,0 +1,11 @@
+packages:
+  - apps/pwa
+  - apps/shared
+  - api
+
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - esbuild
+  - prisma
+  - puppeteer

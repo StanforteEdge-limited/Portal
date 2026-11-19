@@ -71,9 +71,9 @@ else
 fi
 
 # DB connectivity via Prisma
-if command -v npx &>/dev/null && [ -f "api/.env" ]; then
+if command -v pnpm &>/dev/null && [ -f "api/.env" ]; then
   set +e
-  npx -w api prisma db execute --stdin <<< "SELECT 1;" &>/dev/null
+  pnpm --filter ./api exec prisma db execute --stdin <<< "SELECT 1;" &>/dev/null
   if [ $? -eq 0 ]; then
     check "PostgreSQL reachable" "pass"
   else
@@ -85,11 +85,11 @@ fi
 # Prisma migrations applied
 if [ -f "api/prisma/schema.prisma" ]; then
   set +e
-  npx -w api prisma migrate status &>/dev/null
+  pnpm --filter ./api exec prisma migrate status &>/dev/null
   if [ $? -eq 0 ]; then
     check "Prisma migrations applied" "pass"
   else
-    check "Prisma migrations applied (run: pnpm run prisma:migrate -w api)" "fail"
+    check "Prisma migrations applied (run: pnpm --filter ./api run prisma:migrate)" "fail"
   fi
   set -e
 fi
