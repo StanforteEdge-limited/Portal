@@ -103,8 +103,7 @@ services:
       NOTIFICATION_SCHEDULER_ENABLED: "false"
     ports:
       - "${API_PORT:-3000}:3000"
-    volumes:
-      - ./apps/api/dist:/app/apps/api/dist:ro
+    command: ["sh", "-c", "node scripts/migrate-locked.cjs && exec node -r ./path-alias-register.cjs dist/server.js"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -119,8 +118,6 @@ services:
     init: true
     stop_grace_period: 30s
     command: ["node", "-r", "./path-alias-register.cjs", "dist/worker.js"]
-    volumes:
-      - ./apps/api/dist:/app/apps/api/dist:ro
     env_file:
       - path: ./apps/api/.env
         required: false
@@ -169,21 +166,16 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-      target: dev
+      target: ssr
     restart: unless-stopped
     init: true
     environment:
+      PORT: "5173"
       VITE_API_BASE_URL: http://localhost:3000/v1
     ports:
       - "${WEB_PORT:-5173}:5173"
     depends_on:
       - api
-    volumes:
-      - ./apps/web/src:/app/apps/web/src:ro
-      - ./apps/web/public:/app/apps/web/public:ro
-      - ./apps/web/tailwind.config.cjs:/app/apps/web/tailwind.config.cjs:ro
-      - ./apps/web/vite.config.ts:/app/apps/web/vite.config.ts:ro
-      - ./apps/shared/src:/app/apps/shared/src:ro
 
 volumes:
   portal-postgres:

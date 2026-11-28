@@ -1,5 +1,5 @@
 import { fileURLToPath, URL } from "node:url";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 
 import react from "@vitejs/plugin-react";
@@ -53,20 +53,23 @@ const builtAt = new Date().toISOString();
 
 // Build version: auto-increments on every deploy from base commit count
 const BASE_COMMIT = 332; // set on 2026-04-27 — do not change
-let commitCount = BASE_COMMIT;
-try {
-  commitCount = Number(execSync("git rev-list --count HEAD").toString().trim());
-} catch {
-  // not in a git repo (e.g. CI sandbox) — fall back to base
+let commitCount = Number(process.env.COMMIT_COUNT || 0) || BASE_COMMIT;
+if (!process.env.COMMIT_COUNT) {
+  try {
+    commitCount = Number(execSync("git rev-list --count HEAD").toString().trim());
+  } catch {
+    // not in a git repo (e.g. Docker build without COMMIT_COUNT) — fall back to base
+  }
 }
 const buildPatch = Math.max(0, commitCount - BASE_COMMIT);
 const buildVersion = `1.0.${buildPatch}`;
 
-// Vite plugin: writes public/version.json after each build
-function versionManifestPlugin(): Plugin {
+// Vite plugin: writes version.json after client/static build
+function versionManifestPlugin(isSsrBuild?: boolean): Plugin {
   return {
     name: "version-manifest",
     closeBundle() {
+      if (isSsrBuild) return;
       const manifest = JSON.stringify(
         {
           app_version: pkg.version,
@@ -76,32 +79,42 @@ function versionManifestPlugin(): Plugin {
         null,
         2,
       );
-      writeFileSync(
-        new URL("./dist/version.json", import.meta.url),
-        manifest,
-        "utf-8",
-      );
+      const clientDir = new URL("./dist/client", import.meta.url);
+      const distDir = new URL("./dist", import.meta.url);
+      if (existsSync(clientDir)) {
+        writeFileSync(new URL("./dist/client/version.json", import.meta.url), manifest, "utf-8");
+      } else {
+        mkdirSync(distDir, { recursive: true });
+        writeFileSync(new URL("./dist/version.json", import.meta.url), manifest, "utf-8");
+      }
     },
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, isSsrBuild }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const base = env.VITE_APP_BASE_PATH || "/";
 
   return {
     base,
-    plugins: [react(), versionManifestPlugin()],
+    plugins: [react(), versionManifestPlugin(isSsrBuild)],
     resolve: {
       dedupe: ["react", "react-dom"],
       alias: {
         "@": fileURLToPath(new URL("./src", import.meta.url)),
         "@stanforte/shared": fileURLToPath(new URL("../shared/src/index.ts", import.meta.url)),
-        react: fileURLToPath(new URL("./node_modules/react", import.meta.url)),
-        "react-dom": fileURLToPath(new URL("./node_modules/react-dom", import.meta.url)),
+        ...(!isSsrBuild
+          ? {
+              react: fileURLToPath(new URL("./node_modules/react", import.meta.url)),
+              "react-dom": fileURLToPath(new URL("./node_modules/react-dom", import.meta.url)),
+            }
+          : {}),
         "react-router-dom": fileURLToPath(new URL("./src/shared/router-adapter.tsx", import.meta.url)),
         "react-router": fileURLToPath(new URL("./src/shared/router-adapter.tsx", import.meta.url)),
       },
+    },
+    ssr: {
+      external: ["react", "react-dom", "react-dom/server"],
     },
     define: {
       "import.meta.env.VITE_APP_VERSION": JSON.stringify(pkg.version),
@@ -113,18 +126,20 @@ export default defineConfig(({ mode }) => {
         env.VITE_DOWNLOAD_BASE_URL || "/downloads"
       ),
     },
-    build: {
-      rollupOptions: {
-        output: {
-          manualChunks: {
-            "vendor-react": ["react", "react-dom"],
-            "vendor-router": ["@tanstack/react-router"],
-            "vendor-icons": ["lucide-react"],
-            "vendor-pdf": ["pdf-lib"],
+    build: isSsrBuild
+      ? {}
+      : {
+          rollupOptions: {
+            output: {
+              manualChunks: {
+                "vendor-react": ["react", "react-dom"],
+                "vendor-router": ["@tanstack/react-router"],
+                "vendor-icons": ["lucide-react"],
+                "vendor-pdf": ["pdf-lib"],
+              },
+            },
           },
         },
-      },
-    },
     server: {
       host: "0.0.0.0",
       port: 5173,

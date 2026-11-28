@@ -205,7 +205,9 @@ const VendorDetailPage = lazy(() => import("@/pages/vendor-portal/detail"));
 // 3. Dynamic Index & Gated Views
 function IndexRouteView() {
   const { status, initialized } = useAuth();
-  if (!initialized || status === "checking") return <PageSpinner />;
+  if (typeof window === "undefined" || !initialized || status === "checking") {
+    return <HomePage />;
+  }
   return status === "authenticated" ? <DashboardPage /> : <HomePage />;
 }
 
@@ -415,10 +417,12 @@ const routeTree = rootRoute.addChildren([
   protectedLayoutRoute.addChildren(buildRoutes(protectedLayoutRoute, PROTECTED_ROUTES)),
 ]);
 
-export function createRouter() {
+export function createRouter(history?: any) {
   return createTanStackRouter({
     routeTree,
-    defaultPreload: false,
+    history,
+    defaultPreload: "intent",
+    defaultPreloadStaleTime: 30_000,
   });
 }
 

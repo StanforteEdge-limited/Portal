@@ -1,0 +1,151 @@
+services:
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/stanforteedge-limited/portal/web}:${WEB_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "5173"
+    # Published on loopback only: host nginx proxies stanforteedge.com / *.stanforteedge.com here.
+    # Default port 3200 avoids clashing with other apps (3000/3100) on shared hosts.
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3200}:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5173/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/stanforteedge-limited/portal/api}:${API_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      TRUST_PROXY: "1"
+      RUN_EMBEDDED_WORKERS: "false"
+      GRACEFUL_SHUTDOWN_TIMEOUT_MS: "20000"
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-stanforte}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stanforte}?schema=public}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      APP_BASE_URL: https://${API_DOMAIN_NAME:-api.stanforteedge.com}
+      APP_URL: https://${DOMAIN_NAME:-stanforteedge.com}
+      PWA_URL: https://${DOMAIN_NAME:-stanforteedge.com}
+      FILE_BASE_URL: https://${API_DOMAIN_NAME:-api.stanforteedge.com}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://${DOMAIN_NAME:-stanforteedge.com},https://*.${DOMAIN_NAME:-stanforteedge.com}}
+      PDF_BROWSER_PATH: /usr/bin/chromium-browser
+    # Published on loopback only: host nginx proxies api.stanforteedge.com and /v1 + /socket.io here.
+    # Default port 8200 avoids clashing with other services (8080/8100) on shared hosts.
+    ports:
+      - "127.0.0.1:${BACKEND_HOST_PORT:-8200}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/v1/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  migrate:
+    image: ${API_IMAGE:-ghcr.io/stanforteedge-limited/portal/api}:${API_IMAGE_TAG:-latest}
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-stanforte}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stanforte}?schema=public}
+    command: ["node", "scripts/migrate-locked.cjs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  worker:
+    image: ${API_IMAGE:-ghcr.io/stanforteedge-limited/portal/api}:${API_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      GRACEFUL_SHUTDOWN_TIMEOUT_MS: "25000"
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-stanforte}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stanforte}?schema=public}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      APP_BASE_URL: https://${API_DOMAIN_NAME:-api.stanforteedge.com}
+      APP_URL: https://${DOMAIN_NAME:-stanforteedge.com}
+      PWA_URL: https://${DOMAIN_NAME:-stanforteedge.com}
+      FILE_BASE_URL: https://${API_DOMAIN_NAME:-api.stanforteedge.com}
+      PDF_BROWSER_PATH: /usr/bin/chromium-browser
+      DB_POOL_MAX: ${WORKER_DB_POOL_MAX:-10}
+      MAIL_WORKER_CONCURRENCY: ${MAIL_WORKER_CONCURRENCY:-5}
+      BG_WORKER_CONCURRENCY: ${BG_WORKER_CONCURRENCY:-2}
+    command: ["node", "-r", "./path-alias-register.cjs", "dist/worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'dist/worker.js' > /dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-stanforte}
+      POSTGRES_USER: ${POSTGRES_USER:-stanforte}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-stanforte} -d $${POSTGRES_DB:-stanforte}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:

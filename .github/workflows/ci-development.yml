@@ -42,11 +42,15 @@ jobs:
       - name: Run API Unit Tests
         run: pnpm --filter portal-api-fastify test:unit
 
-      - name: Build Web PWA
-        run: pnpm run build:pwa2
+      - name: Build Web PWA & SSR
+        run: |
+          pnpm run build:pwa2
+          pnpm --filter stanforte-web build:ssr
 
       - name: Build Desktop Frontend
         run: pnpm run build:desktop
 
       - name: Build API
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm run build:api

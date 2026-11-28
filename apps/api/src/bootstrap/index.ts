@@ -4,7 +4,7 @@ import fastifyCors from '@fastify/cors';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyRateLimit from '@fastify/rate-limit';
 import { appRoutes } from './routes';
-import { config } from '../config';
+import { config, isOriginAllowed } from '../config';
 import { extractAccessToken } from '$core/auth/guards';
 import { dbPlugin } from '$plugins/db';
 import { httpPlugin, logger } from '$plugins/http';
@@ -65,7 +65,7 @@ export async function buildServer(): Promise<FastifyInstance> {
       !CSRF_EXEMPT_PREFIXES.some((prefix) => request.url.startsWith(prefix))
     ) {
       const origin = request.headers.origin;
-      if (origin && config.corsOrigins.length > 0 && !config.corsOrigins.includes(origin)) {
+      if (origin && config.corsOrigins.length > 0 && !isOriginAllowed(origin)) {
         request.log.warn(
           { event: 'csrf_origin_blocked', method: request.method, url: request.url, origin, ip: request.ip },
           'Blocked cross-origin state-changing request',
@@ -99,8 +99,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   server.register(fastifyCookie);
   server.register(fastifyCors, {
     origin: (origin, cb) => {
-      if (!origin || !config.isProduction) return cb(null, true);
-      if (config.corsOrigins.includes(origin)) return cb(null, true);
+      if (isOriginAllowed(origin)) return cb(null, true);
       return cb(null, false);
     },
     credentials: true,

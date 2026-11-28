@@ -96,6 +96,30 @@ export const config = {
   },
 } as const;
 
+export function isOriginAllowed(origin: string | undefined): boolean {
+  if (!origin) return true;
+  if (!config.isProduction) return true;
+  if (config.corsOrigins.length === 0) return false;
+
+  for (const allowed of config.corsOrigins) {
+    if (allowed === origin) return true;
+    // Support wildcard subdomain entries such as https://*.stanforteedge.com
+    const wildcardMatch = /^(https?:\/\/)\*\.(.+)$/i.exec(allowed);
+    if (wildcardMatch) {
+      const [, scheme, baseDomain] = wildcardMatch;
+      const lowerOrigin = origin.toLowerCase();
+      const suffix = `.${baseDomain.toLowerCase()}`;
+      if (lowerOrigin.startsWith(scheme.toLowerCase()) && lowerOrigin.endsWith(suffix)) {
+        const hostPart = lowerOrigin.slice(scheme.length, lowerOrigin.length - suffix.length);
+        if (hostPart.length > 0 && !hostPart.includes('/')) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function assertProductionSecrets(): void {
   if (!config.isProduction) return;
   const { secret, refreshSecret } = config.jwt;

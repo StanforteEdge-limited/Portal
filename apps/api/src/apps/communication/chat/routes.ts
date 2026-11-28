@@ -8,7 +8,7 @@ import {
   type UpdateChatMember,
 } from '@stanforte/contract';
 import { composeGuards, currentTenant, requireAuth } from '$core/auth/guards';
-import { config } from '$config/index';
+import { config, isOriginAllowed } from '$config/index';
 import { requestBody, requestQuery } from '$core/routes';
 
 export const ChatRoutes: FastifyPluginAsync = async (fastify) => {
@@ -34,10 +34,7 @@ export const ChatRoutes: FastifyPluginAsync = async (fastify) => {
     reply.raw.setTimeout(0);
 
     const origin = request.headers.origin;
-    const allowOrigin =
-      origin && (!config.isProduction || config.corsOrigins.includes(origin))
-        ? origin
-        : undefined;
+    const allowOrigin = origin && isOriginAllowed(origin) ? origin : undefined;
 
     const headers: Record<string, string> = {
       'Content-Type': 'text/event-stream; charset=utf-8',

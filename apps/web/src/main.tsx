@@ -100,10 +100,7 @@ if (faviconLink) {
 }
 
 const container = document.getElementById("root") as HTMLElement;
-const root = (window as any).__reactRoot || ReactDOM.createRoot(container);
-(window as any).__reactRoot = root;
-
-root.render(
+const appElement = (
   <React.StrictMode>
     <AppErrorBoundary>
       <ToastProvider>
@@ -111,5 +108,14 @@ root.render(
       </ToastProvider>
     </AppErrorBoundary>
     <AppVersion />
-  </React.StrictMode>,
+  </React.StrictMode>
 );
+
+const hasSsrMarkup = Boolean(container.firstElementChild);
+if (hasSsrMarkup && !(window as any).__reactRoot) {
+  (window as any).__reactRoot = ReactDOM.hydrateRoot(container, appElement);
+} else {
+  const root = (window as any).__reactRoot || ReactDOM.createRoot(container);
+  (window as any).__reactRoot = root;
+  root.render(appElement);
+}
