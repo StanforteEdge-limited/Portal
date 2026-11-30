@@ -289,10 +289,10 @@ if [ "$SKIP_SSL" = "false" ] && ! certificate_covers_wildcard; then
       dns_args+=("--${plugin_flag}-credentials" "$CERTBOT_DNS_CREDENTIALS")
     fi
 
-    echo "    Issuing/renewing TLS certificate for ${DOMAIN_NAME}, ${WILDCARD_DOMAIN}, and ${API_DOMAIN_NAME} via DNS-01..."
+    echo "    Issuing/renewing TLS certificate for ${DOMAIN_NAME} and ${WILDCARD_DOMAIN} via DNS-01..."
     $SUDO certbot certonly "${dns_args[@]}" \
       --cert-name "${DOMAIN_NAME}" --expand \
-      -d "${DOMAIN_NAME}" -d "${WILDCARD_DOMAIN}" -d "${API_DOMAIN_NAME}" \
+      -d "${DOMAIN_NAME}" -d "${WILDCARD_DOMAIN}" \
       --non-interactive --agree-tos -m "${EMAIL}" --keep-until-expiring
   else
     echo "error: certbot is required to issue the wildcard TLS certificate." >&2
