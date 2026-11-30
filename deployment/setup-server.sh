@@ -292,7 +292,7 @@ if [ "$SKIP_SSL" = "false" ] && ! certificate_covers_wildcard; then
     echo "    Issuing/renewing TLS certificate for ${DOMAIN_NAME}, ${WILDCARD_DOMAIN}, and ${API_DOMAIN_NAME} via DNS-01..."
     $SUDO certbot certonly "${dns_args[@]}" \
       --cert-name "${DOMAIN_NAME}" --expand \
-      -d "${DOMAIN_NAME}" -d "${WILDCARD_DOMAIN}" -d "www.${DOMAIN_NAME}" -d "${API_DOMAIN_NAME}" \
+      -d "${DOMAIN_NAME}" -d "${WILDCARD_DOMAIN}" -d "${API_DOMAIN_NAME}" \
       --non-interactive --agree-tos -m "${EMAIL}" --keep-until-expiring
   else
     echo "error: certbot is required to issue the wildcard TLS certificate." >&2
@@ -310,6 +310,8 @@ rendered="$(mktemp)"
 sed \
   -e "s|127.0.0.1:3200|127.0.0.1:${CHOSEN_WEB_PORT}|g" \
   -e "s|127.0.0.1:8200|127.0.0.1:${CHOSEN_API_PORT}|g" \
+  -e "s|api.stanforteedge.com|${API_DOMAIN_NAME}|g" \
+  -e "s|stanforteedge.com|${DOMAIN_NAME}|g" \
   "$NGINX_TEMPLATE" > "$rendered"
 
 if [ -n "$DETECTED_LISTEN_IP" ]; then
