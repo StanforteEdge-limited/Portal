@@ -596,7 +596,7 @@ export default function DashboardPage() {
                     <Link
                       key={module.name}
                       to={module.path}
-                      className="group flex min-h-[76px] items-center gap-3 border-b border-[#E2E8F0] px-3 py-3 transition-colors duration-150 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#C2410C]"
+                      className="group flex min-h-[76px] items-center gap-3 border-b border-[#E2E8F0] px-3 py-3 transition-colors duration-150 hover:bg-white dark:hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#C2410C]"
                     >
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-[#475569] border border-[#E2E8F0]">
                         <ModuleIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -727,7 +727,7 @@ export default function DashboardPage() {
                       <Link
                         key={item.id}
                         to={`/requests/approvals/${item.id}`}
-                        className="py-3.5 flex items-center justify-between gap-4 hover:bg-neutral-50 -mx-2 px-2 rounded-lg transition-colors group"
+                        className="py-3.5 flex items-center justify-between gap-4 hover:bg-neutral-50 dark:hover:bg-neutral-800 -mx-2 px-2 rounded-lg transition-colors group"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
@@ -837,7 +837,7 @@ export default function DashboardPage() {
                             setDraggedDashboardTaskId(null);
                             setDragOverDashboardTaskId(null);
                           }}
-                          className={`py-3.5 -mx-2 px-2 hover:bg-neutral-50 rounded-lg transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 group cursor-grab active:cursor-grabbing ${
+                          className={`py-3.5 -mx-2 px-2 hover:bg-neutral-50 dark:hover:bg-neutral-800 rounded-lg transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 group cursor-grab active:cursor-grabbing ${
                             draggedDashboardTaskId === task.id ? "opacity-45" : ""
                           } ${
                             dragOverDashboardTaskId === task.id && draggedDashboardTaskId !== task.id
@@ -902,7 +902,7 @@ export default function DashboardPage() {
                         <Link
                           key={item.to}
                           to={item.to}
-                          className="py-3 -mx-2 px-2 rounded-lg hover:bg-neutral-50 transition-colors flex items-center justify-between gap-3 group"
+                          className="py-3 -mx-2 px-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors flex items-center justify-between gap-3 group"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <ItemIcon className="h-4 w-4 text-neutral-500 group-hover:text-neutral-900 shrink-0" strokeWidth={1.5} />
@@ -959,7 +959,7 @@ export default function DashboardPage() {
                         <Link
                           key={emp.id}
                           to={`/hr/employees/${emp.id}`}
-                          className="py-3 -mx-2 px-2 rounded-lg hover:bg-neutral-50 transition-colors flex items-center justify-between gap-3 group"
+                          className="py-3 -mx-2 px-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors flex items-center justify-between gap-3 group"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="w-8 h-8 rounded-md bg-neutral-100 text-neutral-700 font-medium text-xs flex items-center justify-center shrink-0">
