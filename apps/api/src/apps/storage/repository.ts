@@ -17,7 +17,6 @@ import { financePaymentVoucher } from '$apps/finance/accounting/model';
 import { subscriptionPlan, tenantSubscription } from '$apps/platform/billing/model';
 import { extname } from 'node:path';
 import { BadRequestException, ForbiddenException, NotFoundException } from '$core/errors';
-import { config } from '$config/index';
 import { Logger } from '$core/logger';
 
 export class StorageService {
@@ -28,12 +27,6 @@ export class StorageService {
     private readonly objectStorage: ObjectStorageService,
     private readonly tenantContext: TenantContextService
   ) {}
-
-  private buildPublicUrl(storagePath: string) {
-    const base = (process.env.FILE_BASE_URL || process.env.APP_URL || process.env.APP_BASE_URL || '').replace(/\/+$/, '');
-    if (!base) return null;
-    return `${base}/${storagePath.replace(/^\/+/, '')}`;
-  }
 
   private tenantIdValue(): string | undefined {
     const context = this.tenantContext.get();
@@ -414,21 +407,17 @@ export class StorageService {
   async presignDownload(id: string, expiresInSeconds?: number, inline = false) {
     const file = await this.findFileAssetById(id);
     if (!file) throw new NotFoundException('File not found');
-    if (file.storageDisk === 's3') {
-      const url = await this.objectStorage.presignedDownload({
-        key: file.storagePath,
-        fileName: file.fileName,
-        contentType: file.mimeType ?? undefined,
-        expiresInSeconds,
-        inline
-      });
-      return { id: file.id, file_name: file.fileName, presigned_url: url };
+    if (file.storageDisk !== 's3') {
+      throw new BadRequestException('This legacy local file is not available; files must be stored in object storage');
     }
-    const publicUrl = this.buildPublicUrl(file.storagePath);
-    if (!publicUrl) {
-      throw new BadRequestException('No downloadable URL is available for this file');
-    }
-    return { id: file.id, file_name: file.fileName, url: publicUrl };
+    const url = await this.objectStorage.presignedDownload({
+      key: file.storagePath,
+      fileName: file.fileName,
+      contentType: file.mimeType ?? undefined,
+      expiresInSeconds,
+      inline
+    });
+    return { id: file.id, file_name: file.fileName, presigned_url: url };
   }
 
   async remove(id: string, actorId?: string, canDeleteAny = false) {
@@ -443,33 +432,13 @@ export class StorageService {
       throw new BadRequestException('Cannot delete file because it is attached to request records');
     }
 
-    if (file.storageDisk === 's3') {
-      await this.objectStorage.remove(file.storagePath);
-    } else {
-      // Legacy rows written before S3-only uploads; best-effort disk cleanup.
-      await this.removeLocalFile(file.storagePath);
+    if (file.storageDisk !== 's3') {
+      throw new BadRequestException('This legacy local file cannot be managed; migrate it to object storage first');
     }
+    await this.objectStorage.remove(file.storagePath);
 
     await this.db.client.delete(fileAsset).where(and(eq(fileAsset.id, id), ...this.fileAssetConditions()));
     return { success: true, id: file.id, file_name: file.fileName };
-  }
-
-  private async removeLocalFile(storagePath: string): Promise<void> {
-    try {
-      const { rmSync } = await import('node:fs');
-      const { resolve, sep } = await import('node:path');
-      if (!storagePath) return;
-      if (storagePath.startsWith('http') || storagePath.startsWith('tenants/')) return;
-      const uploadsRoot = resolve(config.uploadsRoot);
-      const targetPath = resolve(uploadsRoot, storagePath.replace(/^\/+/, ''));
-      if (targetPath !== uploadsRoot && !targetPath.startsWith(`${uploadsRoot}${sep}`)) {
-        this.logger.warn(`Blocked local file deletion outside uploads root: ${storagePath}`);
-        return;
-      }
-      rmSync(targetPath, { force: true });
-    } catch (error) {
-      this.logger.warn(`Failed to remove local file ${storagePath}: ${(error as Error)?.message}`);
-    }
   }
 
   async findOne(id: string) {

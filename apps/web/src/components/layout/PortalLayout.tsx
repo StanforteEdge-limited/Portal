@@ -8,6 +8,8 @@ import { playNotificationSound } from "@/shared/lib/sound";
 import { getWorkspaceUnreadNotificationCount } from "@/shared/api/workspace-api";
 import { useToast } from "@/shared";
 import { useUserPresence } from "@/shared/hooks/useUserPresence";
+import { hasAnyPermission } from "@stanforte/shared";
+import { FINANCE_READ_PERMISSIONS } from "@/shared/permissions";
 import {
   LayoutDashboard,
   Home,
@@ -78,6 +80,7 @@ export const WorkspaceContext = createContext<WorkspaceContextValue>({
 });
 
 const WORKSPACE_MODE_EVENT = "portal-workspace-mode-change";
+const WORKSPACE_MODE_STORAGE_KEY = "portal_workspace_mode";
 
 export function useWorkspace(): WorkspaceContextValue {
   const { user } = useAuth();
@@ -88,6 +91,9 @@ export function useWorkspace(): WorkspaceContextValue {
     () => (user?.roles || []).map((r) => String(r).toLowerCase()),
     [user]
   );
+  const workspaceModeStorageKey = user?.id
+    ? `${WORKSPACE_MODE_STORAGE_KEY}:${user.id}`
+    : null;
 
   const isAdmin = useMemo(() => {
     return (
@@ -109,11 +115,13 @@ export function useWorkspace(): WorkspaceContextValue {
     currentPath.startsWith("/requests/approvals");
 
   const computeEffectiveMode = (): WorkspaceMode => {
-    if (typeof window === "undefined") return "employee";
-    const saved = localStorage.getItem("portal_workspace_mode");
+    if (typeof window === "undefined" || !workspaceModeStorageKey) return "employee";
+    const saved = window.localStorage.getItem(workspaceModeStorageKey);
     if (saved === "admin" && isAdmin) return "admin";
     if (saved === "employee") return "employee";
-    if (isDefaultAdminRoute && isAdmin) return "admin";
+    if (isAdmin && (isDefaultAdminRoute || currentPath === "/" || currentPath === "/dashboard")) {
+      return "admin";
+    }
     return "employee";
   };
 
@@ -121,7 +129,7 @@ export function useWorkspace(): WorkspaceContextValue {
 
   useEffect(() => {
     setMode(computeEffectiveMode());
-  }, [isAdmin, currentPath]);
+  }, [isAdmin, currentPath, user?.id]);
 
   useEffect(() => {
     const handleModeChange = (e: Event) => {
@@ -134,11 +142,13 @@ export function useWorkspace(): WorkspaceContextValue {
     };
     window.addEventListener(WORKSPACE_MODE_EVENT, handleModeChange);
     return () => window.removeEventListener(WORKSPACE_MODE_EVENT, handleModeChange);
-  }, [isAdmin, currentPath]);
+  }, [isAdmin, currentPath, user?.id]);
 
   const switchMode = (nextMode: WorkspaceMode) => {
     const resolved: WorkspaceMode = nextMode === "admin" && isAdmin ? "admin" : "employee";
-    localStorage.setItem("portal_workspace_mode", resolved);
+    if (workspaceModeStorageKey) {
+      window.localStorage.setItem(workspaceModeStorageKey, resolved);
+    }
     setMode(resolved);
     window.dispatchEvent(new CustomEvent<WorkspaceMode>(WORKSPACE_MODE_EVENT, { detail: resolved }));
 
@@ -186,6 +196,7 @@ export interface NavItemDef {
   icon: any;
   path: string;
   badge?: string;
+  permissions?: string[];
   aliases?: string[];
   description?: string;
   adminOnly?: boolean;
@@ -297,6 +308,7 @@ export const WORKSPACE_NAV_GROUPS: NavGroupDef[] = [
         label: "Vouchers",
         icon: Receipt,
         path: "/finance/payment-vouchers",
+        permissions: FINANCE_READ_PERMISSIONS,
         aliases: ["Payment Vouchers", "PVs", "Disbursements"],
         description: "Disbursement vouchers and expense retirements",
       },
@@ -420,6 +432,7 @@ export interface AppLauncherItem {
   path: string;
   color: string;
   badge?: string;
+  permissions?: string[];
 }
 
 export interface AppLauncherCategory {
@@ -502,6 +515,7 @@ export const APP_LAUNCHER_CATALOG: AppLauncherCategory[] = [
         icon: Receipt,
         path: "/finance/payment-vouchers",
         color: "bg-neutral-100 text-neutral-700",
+        permissions: FINANCE_READ_PERMISSIONS,
       },
       {
         name: "Budgets & Plans",
@@ -789,11 +803,24 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
     return false;
   };
 
+  const visibleAdminNavGroups = useMemo(
+    () =>
+      ADMIN_NAV_GROUPS.map((group) => ({
+        ...group,
+        items: group.items.filter(
+          (item) =>
+            !item.permissions?.length ||
+            hasAnyPermission(user, item.permissions),
+        ),
+      })).filter((group) => group.items.length > 0),
+    [user],
+  );
+
   // Flattened searchable navigation list
   const allNavItems = useMemo(() => {
     const list: Array<NavItemDef & { group: string }> = [];
     if (isAdmin) {
-      ADMIN_NAV_GROUPS.forEach((group) => {
+      visibleAdminNavGroups.forEach((group) => {
         group.items.forEach((item) => {
           list.push({ ...item, group: group.title });
         });
@@ -810,7 +837,7 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
       list.push({ ...item, group: "Staff Workspace" });
     });
     return list;
-  }, [isAdmin]);
+  }, [isAdmin, visibleAdminNavGroups]);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -850,8 +877,12 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
       { id: "nav-usr", type: "Admin", title: "Users & staff directory", subtitle: "Manage accounts, invitations, and status", path: "/admin/users", icon: UserCheck, tag: "Admin" },
       { id: "nav-pv", type: "Finance", title: "Payment vouchers", subtitle: "Disbursement vouchers and retirements", path: "/finance/payment-vouchers", icon: Receipt, tag: "Finance" },
       { id: "nav-pra", type: "Payroll", title: "Payroll authorization", subtitle: "Review and authorize monthly payroll runs", path: "/admin/payroll/authorization", icon: CreditCard, tag: "Payroll" },
-    ];
-  }, [isAdmin]);
+    ].filter(
+      (item) =>
+        item.id !== "nav-pv" ||
+        hasAnyPermission(user, FINANCE_READ_PERMISSIONS),
+    );
+  }, [isAdmin, user]);
 
   const filteredCommandEntities = useMemo(() => {
     const q = commandQuery.trim().toLowerCase();
@@ -951,15 +982,17 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
       if (cat.adminOnly && !isAdmin) return false;
       return true;
     }).map((cat) => {
-      if (!q) return cat;
       const matchingApps = cat.apps.filter(
         (app) =>
-          app.name.toLowerCase().includes(q) ||
-          app.description.toLowerCase().includes(q)
+          (!app.permissions?.length ||
+            hasAnyPermission(user, app.permissions)) &&
+          (!q ||
+            app.name.toLowerCase().includes(q) ||
+            app.description.toLowerCase().includes(q)),
       );
       return { ...cat, apps: matchingApps };
     }).filter((cat) => cat.apps.length > 0);
-  }, [launcherSearch, isAdmin]);
+  }, [launcherSearch, isAdmin, user]);
 
   return (
     <WorkspaceContext.Provider value={{ mode: workspaceMode, isAdmin, switchMode: switchWorkspaceMode }}>
@@ -1092,7 +1125,7 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
           ) : (
             /* Mode 2: Admin Console Navigation Groups */
             <div className="space-y-5">
-              {ADMIN_NAV_GROUPS.map((group) => {
+              {visibleAdminNavGroups.map((group) => {
                 const isCollapsed = collapsedGroups[group.title];
 
                 return (
@@ -1254,38 +1287,66 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
           {/* Right Action Items */}
           <div className="flex items-center gap-2">
             {isAdmin && (
-              <div className="hidden md:flex items-center p-0.5 rounded-lg bg-neutral-100 border border-neutral-900/[0.06] text-xs font-medium">
+              <>
+                <div className="hidden md:flex items-center p-0.5 rounded-lg bg-neutral-100 border border-neutral-900/[0.06] text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => switchWorkspaceMode("employee")}
+                    className={`flex items-center gap-1.5 px-2.5 h-7 rounded-md transition-colors duration-150 cursor-pointer ${
+                      workspaceMode === "employee"
+                        ? "bg-white text-neutral-900 shadow-2xs"
+                        : "text-neutral-500 hover:text-neutral-900"
+                    }`}
+                  >
+                    <UserIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <span>Personal</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchWorkspaceMode("admin")}
+                    className={`flex items-center gap-1.5 px-2.5 h-7 rounded-md transition-colors duration-150 cursor-pointer ${
+                      workspaceMode === "admin"
+                        ? "bg-neutral-900 text-white shadow-2xs"
+                        : "text-neutral-500 hover:text-neutral-900"
+                    }`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <span>Admin</span>
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => switchWorkspaceMode("employee")}
-                  className={`flex items-center gap-1.5 px-2.5 h-7 rounded-md transition-colors duration-150 cursor-pointer ${
-                    workspaceMode === "employee"
-                      ? "bg-white text-neutral-900 shadow-2xs"
-                      : "text-neutral-500 hover:text-neutral-900"
-                  }`}
-                >
-                  <UserIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  <span>Personal</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchWorkspaceMode("admin")}
-                  className={`flex items-center gap-1.5 px-2.5 h-7 rounded-md transition-colors duration-150 cursor-pointer ${
+                  onClick={() =>
+                    switchWorkspaceMode(workspaceMode === "admin" ? "employee" : "admin")
+                  }
+                  className="flex md:hidden items-center justify-center gap-1.5 px-2 h-8 rounded-lg border border-neutral-900/[0.08] bg-white text-neutral-700 hover:bg-neutral-100 transition-colors duration-150 shrink-0"
+                  aria-label={
                     workspaceMode === "admin"
-                      ? "bg-neutral-900 text-white shadow-2xs"
-                      : "text-neutral-500 hover:text-neutral-900"
-                  }`}
+                      ? "Switch to Personal workspace"
+                      : "Switch to Admin console"
+                  }
+                  title={
+                    workspaceMode === "admin"
+                      ? "Switch to Personal workspace"
+                      : "Switch to Admin console"
+                  }
                 >
-                  <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  <span>Admin</span>
+                  {workspaceMode === "admin" ? (
+                    <UserIcon className="h-4 w-4" strokeWidth={1.5} />
+                  ) : (
+                    <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />
+                  )}
+                  <span className="hidden min-[360px]:inline text-xs font-medium">
+                    {workspaceMode === "admin" ? "Personal" : "Admin"}
+                  </span>
                 </button>
-              </div>
+              </>
             )}
 
             <button
               type="button"
               onClick={toggleThemeMode}
-              className="p-2 rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors duration-150"
+              className="hidden sm:flex p-2 rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors duration-150"
               title={isDarkTheme ? "Switch to light mode" : "Switch to dark mode"}
               aria-label={isDarkTheme ? "Switch to light mode" : "Switch to dark mode"}
             >

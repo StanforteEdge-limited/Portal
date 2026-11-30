@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "@/shared/router-adapter";
+import { hasAnyPermission } from "@stanforte/shared";
 import { PortalLayout, useWorkspace } from "@/components/layout/PortalLayout";
+import { FINANCE_READ_PERMISSIONS } from "@/shared/permissions";
 import { SelectBox } from "@/components/ui/select";
 import { useAuth } from "@/shared/context/AuthProvider";
 import { useToast } from "@/shared";
@@ -85,6 +87,123 @@ export default function DashboardPage() {
   const { mode, isAdmin } = useWorkspace();
   const isAdminView = mode === "admin" && isAdmin;
   const { colleagues } = useColleagues();
+  const availableAdminModules = useMemo(
+    () =>
+      [
+        {
+          name: "HR & Workforce",
+          description: "Employee records and workforce operations",
+          path: "/hr",
+          icon: Users,
+          permissions: ["hr.view"],
+        },
+        {
+          name: "Finance",
+          description: "Accounting, budgets, and financial operations",
+          path: "/finance",
+          icon: Building2,
+          permissions: ["finance.view"],
+        },
+        {
+          name: "Procurement",
+          description: "Requisitions, purchase orders, and vendors",
+          path: "/procurement",
+          icon: Receipt,
+          permissions: ["procurement.view", "procurement.manage"],
+        },
+        {
+          name: "Payroll management",
+          description: "Payroll runs and worker records",
+          path: "/hr/payroll",
+          icon: CreditCard,
+          permissions: ["payroll.manage"],
+        },
+        {
+          name: "Payroll authorization",
+          description: "Review and authorize payroll runs",
+          path: "/admin/payroll/authorization",
+          icon: ShieldCheck,
+          permissions: ["payroll.authorize"],
+        },
+        {
+          name: "Approval queue",
+          description: "Requests waiting for your decision",
+          path: "/requests/approvals",
+          icon: FileCheck,
+          permissions: ["requests.approve"],
+        },
+        {
+          name: "User administration",
+          description: "Manage organization members and account access",
+          path: "/admin/users",
+          icon: Users,
+          permissions: ["users.view", "users.manage"],
+        },
+        {
+          name: "Roles & access",
+          description: "Manage roles and permission assignments",
+          path: "/admin/roles",
+          icon: ShieldCheck,
+          permissions: ["roles.manage"],
+        },
+        {
+          name: "Organization settings",
+          description: "Manage organization structure and settings",
+          path: "/admin/organizations",
+          icon: Building2,
+          permissions: ["admin.manage"],
+        },
+      ].filter((module) => hasAnyPermission(user, module.permissions)),
+    [user],
+  );
+  const availableManagementShortcuts = useMemo(
+    () =>
+      [
+        {
+          to: "/admin/users",
+          icon: UserCheck,
+          label: "Staff directory",
+          sub: "Accounts, onboarding, and access",
+          permissions: ["users.view", "users.manage"],
+        },
+        {
+          to: "/hr/attendance",
+          icon: Clock,
+          label: "Workforce attendance",
+          sub: "Check-ins, shifts, and logs",
+          permissions: ["attendance.view", "attendance.manage"],
+        },
+        {
+          to: "/hr/leave",
+          icon: Calendar,
+          label: "Leave management",
+          sub: "Approve time off and absences",
+          permissions: ["leave.view", "leave.manage"],
+        },
+        {
+          to: "/admin/payroll/authorization",
+          icon: CreditCard,
+          label: "Payroll authorization",
+          sub: "Review and sign off monthly runs",
+          permissions: ["payroll.authorize"],
+        },
+        {
+          to: "/finance/payment-vouchers",
+          icon: Receipt,
+          label: "Payment vouchers",
+          sub: "Disbursements and retirements",
+          permissions: FINANCE_READ_PERMISSIONS,
+        },
+        {
+          to: "/analytics",
+          icon: PieChart,
+          label: "Organization analytics",
+          sub: "Request pipeline and unit breakdown",
+          permissions: ["analytics:read", "analytics.read"],
+        },
+      ].filter((item) => hasAnyPermission(user, item.permissions)),
+    [user],
+  );
 
   // -------------------------------------------------------------
   // Live Clock (Africa/Lagos)
@@ -457,6 +576,55 @@ export default function DashboardPage() {
             </div>
           </header>
 
+          <section aria-labelledby="accessible-modules-heading" className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1">
+              <h2
+                id="accessible-modules-heading"
+                className="text-base font-medium text-neutral-900 font-headline"
+              >
+                Modules you can access
+              </h2>
+              <p className="text-xs text-neutral-500">
+                Based on your current account permissions
+              </p>
+            </div>
+            {availableAdminModules.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 border-y border-[#E2E8F0]">
+                {availableAdminModules.map((module) => {
+                  const ModuleIcon = module.icon;
+                  return (
+                    <Link
+                      key={module.name}
+                      to={module.path}
+                      className="group flex min-h-[76px] items-center gap-3 border-b border-[#E2E8F0] px-3 py-3 transition-colors duration-150 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#C2410C]"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-[#475569] border border-[#E2E8F0]">
+                        <ModuleIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-[#0F172A]">
+                          {module.name}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-neutral-500">
+                          {module.description}
+                        </span>
+                      </span>
+                      <ChevronRight
+                        className="h-4 w-4 shrink-0 text-neutral-400 transition-colors group-hover:text-neutral-700"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="border-y border-[#E2E8F0] py-4 text-sm text-neutral-500">
+                No admin modules are assigned to your account.
+              </p>
+            )}
+          </section>
+
           {/* Row 1: 4 Compact Numbers-Only KPI Cards */}
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <Link
@@ -721,40 +889,35 @@ export default function DashboardPage() {
 
             {/* Right 4 cols: Management Shortcuts + Filtered Directory */}
             <div className="lg:col-span-4 space-y-6">
-              <div className="bg-white rounded-2xl border border-neutral-900/[0.08] shadow-xs p-6">
-                <h2 className="text-base font-medium text-neutral-900 font-headline pb-3 border-b border-neutral-900/[0.08]">
-                  Management shortcuts
-                </h2>
+              {availableManagementShortcuts.length > 0 && (
+                <div className="bg-white rounded-2xl border border-neutral-900/[0.08] shadow-xs p-6">
+                  <h2 className="text-base font-medium text-neutral-900 font-headline pb-3 border-b border-neutral-900/[0.08]">
+                    Management shortcuts
+                  </h2>
 
-                <nav className="divide-y divide-neutral-900/[0.06] mt-1">
-                  {[
-                    { to: "/admin/users", icon: UserCheck, label: "Staff directory", sub: "Accounts, onboarding, and access" },
-                    { to: "/hr/attendance", icon: Clock, label: "Workforce attendance", sub: "Check-ins, shifts, and logs" },
-                    { to: "/hr/leave", icon: Calendar, label: "Leave management", sub: "Approve time off and absences" },
-                    { to: "/admin/payroll/authorization", icon: CreditCard, label: "Payroll authorization", sub: "Review and sign off monthly runs" },
-                    { to: "/finance/payment-vouchers", icon: Receipt, label: "Payment vouchers", sub: "Disbursements and retirements" },
-                    { to: "/analytics", icon: PieChart, label: "Organization analytics", sub: "Request pipeline and unit breakdown" },
-                  ].map((item) => {
-                    const ItemIcon = item.icon;
-                    return (
-                      <Link
-                        key={item.to}
-                        to={item.to}
-                        className="py-3 -mx-2 px-2 rounded-lg hover:bg-neutral-50 transition-colors flex items-center justify-between gap-3 group"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <ItemIcon className="h-4 w-4 text-neutral-500 group-hover:text-neutral-900 shrink-0" strokeWidth={1.5} />
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium text-neutral-900 truncate">{item.label}</div>
-                            <div className="text-xs text-neutral-500 truncate">{item.sub}</div>
+                  <nav className="divide-y divide-neutral-900/[0.06] mt-1">
+                    {availableManagementShortcuts.map((item) => {
+                      const ItemIcon = item.icon;
+                      return (
+                        <Link
+                          key={item.to}
+                          to={item.to}
+                          className="py-3 -mx-2 px-2 rounded-lg hover:bg-neutral-50 transition-colors flex items-center justify-between gap-3 group"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <ItemIcon className="h-4 w-4 text-neutral-500 group-hover:text-neutral-900 shrink-0" strokeWidth={1.5} />
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-neutral-900 truncate">{item.label}</div>
+                              <div className="text-xs text-neutral-500 truncate">{item.sub}</div>
+                            </div>
                           </div>
-                        </div>
-                        <ChevronRight className="h-4 w-4 text-neutral-400 group-hover:text-neutral-700 shrink-0" strokeWidth={1.5} />
-                      </Link>
-                    );
-                  })}
-                </nav>
-              </div>
+                          <ChevronRight className="h-4 w-4 text-neutral-400 group-hover:text-neutral-700 shrink-0" strokeWidth={1.5} />
+                        </Link>
+                      );
+                    })}
+                  </nav>
+                </div>
+              )}
 
               {/* Live Directory Snapshot with Search */}
               <div className="bg-white rounded-2xl border border-neutral-900/[0.08] shadow-xs p-6">

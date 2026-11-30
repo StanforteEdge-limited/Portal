@@ -1,4 +1,5 @@
 import type { SidebarItem } from "@/shared";
+import { FINANCE_READ_PERMISSIONS } from "@/shared/permissions";
 
 export type MobileNavItem = {
   label: string;
@@ -94,7 +95,7 @@ export function buildAppNavigation(options?: {
           icon: "build",
           children: [
             { key: "finance-requests", label: "Requests", icon: "receipt_long", path: "/finance/requests" },
-            { key: "finance-vouchers", label: "Payment Vouchers", icon: "payments", path: "/finance/payment-vouchers", permissions: ["finance.vouchers"] },
+            { key: "finance-vouchers", label: "Payment Vouchers", icon: "payments", path: "/finance/payment-vouchers", permissions: FINANCE_READ_PERMISSIONS },
             { key: "finance-budgets", label: "Budgets", icon: "savings", path: "/finance/budgets", permissions: ["finance.manage"] },
             { key: "finance-statutory-deductions", label: "Statutory Deductions", icon: "account_balance", path: "/finance/statutory-deductions", permissions: ["finance.manage"] },
             ...(includeDetails && detailsParent === "finance"

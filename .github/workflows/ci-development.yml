@@ -14,7 +14,7 @@ on:
       - "pnpm-workspace.yaml"
       - ".github/workflows/ci-development.yml"
   pull_request:
-    branches: [development, main]
+    branches: [development, fastify-port-plan]
 
 jobs:
   build:

@@ -6,12 +6,14 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import { Lock, Compass } from "lucide-react";
+import { hasAnyPermission } from "@stanforte/shared";
 import { BrandingProvider } from "@/shared/branding/BrandingProvider";
 import { AuthProvider, useAuth } from "@/shared/context/AuthProvider";
 import { UpdateBanner } from "@/shared/components/ui/UpdateBanner";
 import { PageSpinner } from "@/shared/components/ui/PageSpinner";
 import { ProtectedRoute, PublicOnlyRoute } from "@/shared/components/auth/RouteGuards";
 import { Navigate, useNavigate } from "@/shared/router-adapter";
+import { FINANCE_READ_PERMISSIONS } from "@/shared/permissions";
 
 type RouteDef = readonly [path: string, component: any];
 
@@ -253,6 +255,20 @@ function AnalyticsAdminGatedPage() {
   return <WorkspaceAnalyticsPage />;
 }
 
+function FinancePaymentVouchersGatedPage() {
+  const { user, status, initialized } = useAuth();
+
+  if (!initialized || status === "checking") return <PageSpinner />;
+  if (
+    status !== "authenticated" ||
+    !hasAnyPermission(user, FINANCE_READ_PERMISSIONS)
+  ) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return <FinancePaymentVouchersPage />;
+}
+
 const FinanceCustomersPage = () => <FinanceContactsPage defaultType="customer" />;
 const FinanceVendorsPage = () => <FinanceContactsPage defaultType="vendor" />;
 const RedirectToHrEmployees = () => <Navigate to="/hr/employees" replace />;
@@ -359,7 +375,7 @@ const PROTECTED_ROUTES: readonly RouteDef[] = [
   ["/finance/manual-entry", FinanceManualEntryPage],
   ["/finance/manual-entry/statutory-deductions", StatutoryDeductionManualEntryPage],
   ["/finance/legacy-manual-entry", FinanceLegacyManualEntryPage],
-  ["/finance/payment-vouchers", FinancePaymentVouchersPage],
+  ["/finance/payment-vouchers", FinancePaymentVouchersGatedPage],
   ["/finance/payables", FinancePayablesPage],
   ["/finance/receivables", FinanceReceivablesPage],
   ["/finance/deductions", StatutoryDeductionsPage],

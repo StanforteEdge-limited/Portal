@@ -96,6 +96,23 @@ pnpm run test:e2e
 pnpm run test:playwright
 ```
 
+## Production TLS
+
+Tenant workspaces use `*.stanforteedge.com`, so production requires a wildcard
+certificate. Run `deployment/setup-server.sh` with a Certbot DNS plugin; HTTP
+webroot validation cannot issue wildcard certificates. For example, with the
+Cloudflare plugin installed on the host:
+
+```bash
+sudo CERTBOT_DNS_PLUGIN=dns_cloudflare \
+  CERTBOT_DNS_CREDENTIALS=/root/cloudflare.ini \
+  bash deployment/setup-server.sh
+```
+
+The credentials file must be readable by the invoking user and follow the
+selected Certbot plugin's format. The script refuses to install the wildcard
+Nginx vhost unless the certificate includes `*.stanforteedge.com`.
+
 ## Contributing & PRs
 
 1. Branch from `development` or `main`.

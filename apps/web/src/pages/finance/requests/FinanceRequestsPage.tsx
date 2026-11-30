@@ -13,7 +13,7 @@ import {
   DataTable,
   ColumnDef,
 } from "@/shared";
-import { formatCurrency } from "@stanforte/shared";
+import { formatCurrency, hasAnyPermission } from "@stanforte/shared";
 import { Link } from "react-router-dom";
 import { AppShell } from "@/shared/components/layout/AppShell";
 import { useAuth } from "@/shared/context/AuthProvider";
@@ -22,6 +22,7 @@ import {
   buildRequestsNavigation,
 } from "@/pages/requests/requests-data";
 import { formatDisplayDate } from "@stanforte/shared";
+import { FINANCE_READ_PERMISSIONS } from "@/shared/permissions";
 import {
   formatPersonName,
   formatRequestStatus,
@@ -88,6 +89,10 @@ type SortBy =
 type SortDir = "asc" | "desc";
 export default function FinanceRequestsPage() {
   const { user } = useAuth();
+  const canViewPaymentVouchers = hasAnyPermission(
+    user,
+    FINANCE_READ_PERMISSIONS,
+  );
   const { data: profile } = useCachedQuery(
     "finance-admin:profile",
     () => getWorkspaceProfile(),
@@ -360,7 +365,7 @@ export default function FinanceRequestsPage() {
               />
               {financeActionLabel(effectiveStatus)}
             </Link>
-            {showVouchers ? (
+            {showVouchers && canViewPaymentVouchers ? (
               <Link
                 to="/finance/payment-vouchers"
                 className="text-sm hidden font-semibold text-neutral-600 transition hover:underline"
@@ -373,7 +378,7 @@ export default function FinanceRequestsPage() {
       },
       className: "text-right"
     }
-  ], []);
+  ], [canViewPaymentVouchers]);
 
   return (
     <AppShell
@@ -635,7 +640,8 @@ export default function FinanceRequestsPage() {
               </div>
             </SectionCard>
 
-            <section className="section-card bg-brand-900 p-5 text-white">
+            {canViewPaymentVouchers && (
+              <section className="section-card bg-brand-900 p-5 text-white">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-[0.72rem] font-medium text-white/70">
@@ -666,7 +672,8 @@ export default function FinanceRequestsPage() {
                   </Button>
                 </Link>
               </div>
-            </section>
+              </section>
+            )}
           </div>
         ) : null}
       </div>

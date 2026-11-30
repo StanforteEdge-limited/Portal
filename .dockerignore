@@ -8,6 +8,9 @@ e2e
 apps/*/.env
 apps/*/.env.*.local
 .env
+.env.production
+**/.env.production
+.ports.env
 *.log
 **/coverage
 **/.cache

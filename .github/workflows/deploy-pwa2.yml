@@ -3,7 +3,7 @@ name: Deploy Web (SSR)
 on:
   push:
     branches:
-      - main
+      - fastify-port-plan
     paths:
       - "apps/web/**"
       - "apps/shared/**"
@@ -138,17 +138,17 @@ jobs:
             curl -fsSL \
               -H "Authorization: Bearer $DEPLOY_TOKEN" \
               -H "Accept: application/vnd.github.raw" \
-              "https://api.github.com/repos/${{ github.repository }}/contents/docker-compose.production.yml?ref=main" \
+              "https://api.github.com/repos/${{ github.repository }}/contents/docker-compose.production.yml?ref=${{ github.sha }}" \
               -o docker-compose.production.yml
             curl -fsSL \
               -H "Authorization: Bearer $DEPLOY_TOKEN" \
               -H "Accept: application/vnd.github.raw" \
-              "https://api.github.com/repos/${{ github.repository }}/contents/deployment/setup-server.sh?ref=main" \
+              "https://api.github.com/repos/${{ github.repository }}/contents/deployment/setup-server.sh?ref=${{ github.sha }}" \
               -o setup-server.sh
             curl -fsSL \
               -H "Authorization: Bearer $DEPLOY_TOKEN" \
               -H "Accept: application/vnd.github.raw" \
-              "https://api.github.com/repos/${{ github.repository }}/contents/deployment/nginx/stanforteedge.conf?ref=main" \
+              "https://api.github.com/repos/${{ github.repository }}/contents/deployment/nginx/stanforteedge.conf?ref=${{ github.sha }}" \
               -o stanforteedge.conf
             mkdir -p nginx && cp stanforteedge.conf nginx/stanforteedge.conf
 
@@ -225,7 +225,12 @@ jobs:
             fi
 
             if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
-            if [ -d /etc/nginx/conf.d ] && { [ -z "$SUDO" ] || sudo -n true 2>/dev/null; }; then
+            cert_chain=/etc/letsencrypt/live/stanforteedge.com/fullchain.pem
+            wildcard_cert_valid=false
+            if [ -r "$cert_chain" ] && openssl x509 -in "$cert_chain" -noout -ext subjectAltName 2>/dev/null | grep -Fq 'DNS:*.stanforteedge.com'; then
+              wildcard_cert_valid=true
+            fi
+            if [ -d /etc/nginx/conf.d ] && { [ -z "$SUDO" ] || sudo -n true 2>/dev/null; } && [ "$wildcard_cert_valid" = true ]; then
               target=/etc/nginx/conf.d/stanforteedge.conf
               backup="$(mktemp)"
               if [ -f "$target" ]; then $SUDO cp -p "$target" "$backup"; fi
@@ -239,5 +244,5 @@ jobs:
               fi
               rm -f "$backup"
             else
-              echo "::warning title=nginx not auto-managed::Install deployment/nginx/stanforteedge.conf on the host nginx manually."
+              echo "::warning title=nginx config not installed::A valid *.stanforteedge.com certificate is required; run deployment/setup-server.sh with a Certbot DNS plugin."
             fi

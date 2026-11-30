@@ -70,7 +70,6 @@ export const config = {
   host: str('HOST', '0.0.0.0'),
   logLevel: str('LOG_LEVEL', 'info'),
   trustProxy: trustProxySetting(),
-  uploadsRoot: resolve(process.cwd(), 'uploads'),
   corsOrigins: isProduction
     ? Array.from(new Set(list('CORS_ORIGINS')))
     : Array.from(new Set([...list('CORS_ORIGINS'), ...LOCAL_DEV_CORS_ORIGINS])),

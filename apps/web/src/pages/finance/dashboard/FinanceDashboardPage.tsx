@@ -2,8 +2,9 @@ import type { MouseEvent } from "react";
 import { Link, useNavigate } from "@/shared/router-adapter";
 import { PortalLayout } from "@/components/layout/PortalLayout";
 import { useAuth } from "@/shared/context/AuthProvider";
-import { formatCurrency } from "@stanforte/shared";
+import { formatCurrency, hasAnyPermission } from "@stanforte/shared";
 import { formatPersonName } from "@/pages/requests/request-helpers";
+import { FINANCE_READ_PERMISSIONS } from "@/shared/permissions";
 import type { RequestRecord } from "@/pages/requests/requests-api";
 import { financeApi, useCachedQuery } from "@/shared/lib/core";
 import {
@@ -43,6 +44,10 @@ function requestTotal(entry: RequestRecord) {
 export default function FinanceDashboardPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const canViewPaymentVouchers = hasAnyPermission(
+    user,
+    FINANCE_READ_PERMISSIONS,
+  );
 
   const { data: allRequestsData, loading, error, refetch } = useCachedQuery(
     "finance-admin:dashboard:requests",
@@ -90,13 +95,15 @@ export default function FinanceDashboardPage() {
 
         {/* Action Buttons */}
         <div className="flex items-center gap-3">
-          <Link
-            to="/finance/payment-vouchers"
-            className="px-4 py-2.5 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold shadow-sm transition flex items-center gap-2"
-          >
-            <Receipt className="h-4 w-4 text-neutral-500" />
-            <span>Payment Vouchers</span>
-          </Link>
+          {canViewPaymentVouchers && (
+            <Link
+              to="/finance/payment-vouchers"
+              className="px-4 py-2.5 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold shadow-sm transition flex items-center gap-2"
+            >
+              <Receipt className="h-4 w-4 text-neutral-500" />
+              <span>Payment Vouchers</span>
+            </Link>
+          )}
 
           <button
             type="button"
@@ -323,21 +330,23 @@ export default function FinanceDashboardPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-neutral-900/[0.08] rounded-2xl shadow-xs p-5 space-y-4">
-            <div className="space-y-1">
-              <h4 className="text-sm font-medium text-neutral-900 font-headline">Payment vouchers</h4>
-              <p className="text-xs text-neutral-500 leading-relaxed">
-                Manage accounting vouchers, general ledger postings, and statutory tax deductions.
-              </p>
+          {canViewPaymentVouchers && (
+            <div className="bg-white border border-neutral-900/[0.08] rounded-2xl shadow-xs p-5 space-y-4">
+              <div className="space-y-1">
+                <h4 className="text-sm font-medium text-neutral-900 font-headline">Payment vouchers</h4>
+                <p className="text-xs text-neutral-500 leading-relaxed">
+                  Manage accounting vouchers, general ledger postings, and statutory tax deductions.
+                </p>
+              </div>
+              <Link
+                to="/finance/payment-vouchers"
+                className="w-full h-9 px-4 rounded-lg font-medium text-sm bg-[#C2410C] hover:bg-[#9A3412] text-white transition-colors inline-flex items-center justify-center gap-2"
+              >
+                <span>Open voucher ledger</span>
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
+              </Link>
             </div>
-            <Link
-              to="/finance/payment-vouchers"
-              className="w-full h-9 px-4 rounded-lg font-medium text-sm bg-[#C2410C] hover:bg-[#9A3412] text-white transition-colors inline-flex items-center justify-center gap-2"
-            >
-              <span>Open voucher ledger</span>
-              <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
-            </Link>
-          </div>
+          )}
         </div>
       </div>
     </PortalLayout>

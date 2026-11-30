@@ -86,7 +86,8 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL} \
 
 RUN pnpm --filter @stanforte/contract build \
     && pnpm --dir apps/web build:ssr \
-    && CI=true pnpm prune --prod
+    && CI=true pnpm install --prod --filter stanforte-web... --frozen-lockfile \
+    && test -e apps/web/node_modules/react/package.json
 
 # ---- ssr (production runtime) ------------------------------------------
 FROM node:20-alpine AS ssr

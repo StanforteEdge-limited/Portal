@@ -61,10 +61,12 @@ export default function FinancePaymentVouchersPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
 
   const fetchVouchers = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setPermissionDenied(false);
     try {
       const params: Record<string, unknown> = { page, per_page: perPage };
       if (filters.voucher_number) params.voucher_number = filters.voucher_number;
@@ -77,7 +79,14 @@ export default function FinancePaymentVouchersPage() {
       setRows((result as any)?.result ?? []);
       setTotal(Number((result as any)?.total ?? 0));
     } catch (e: any) {
-      setError(e?.message ?? "Failed to load payment vouchers");
+      if (
+        e?.status === 403 ||
+        /insufficient permissions|forbidden/i.test(String(e?.message || ""))
+      ) {
+        setPermissionDenied(true);
+      } else {
+        setError(e?.message ?? "Failed to load payment vouchers");
+      }
     } finally {
       setLoading(false);
     }
@@ -386,6 +395,24 @@ export default function FinancePaymentVouchersPage() {
               <p className="text-xs font-semibold text-neutral-500">
                 Loading payment vouchers from treasury...
               </p>
+            </div>
+          ) : permissionDenied ? (
+            <div className="p-12 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mx-auto">
+                <ShieldCheck className="h-6 w-6" />
+              </div>
+              <h3 className="text-sm font-medium text-neutral-900 font-headline">
+                Payment vouchers access required
+              </h3>
+              <p className="text-xs text-neutral-500 max-w-sm mx-auto">
+                Your account does not have permission to view payment vouchers. Ask an administrator to grant Finance access.
+              </p>
+              <Link
+                to="/dashboard"
+                className="inline-flex items-center justify-center px-4 py-1.5 rounded-xl bg-neutral-900 text-white text-xs font-medium"
+              >
+                Return to dashboard
+              </Link>
             </div>
           ) : error ? (
             <div className="p-12 text-center space-y-3">

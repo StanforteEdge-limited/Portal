@@ -12,13 +12,14 @@
 #   3. Saves the chosen ports into `<deploy_home>/portal/.ports.env` and `.env`
 #      so `docker-compose.production.yml` and future GitHub Actions deploys keep them.
 #   4. Renders `/etc/nginx/conf.d/stanforteedge.conf` with those exact ports
-#      (issuing Let's Encrypt TLS certs via webroot unless --skip-ssl is passed),
+#      (issuing a wildcard TLS certificate via DNS-01 unless --skip-ssl is passed),
 #      validates `nginx -t`, and reloads Nginx safely.
 #
 # Usage:
 #   sudo bash deployment/setup-server.sh
 #   sudo bash deployment/setup-server.sh --skip-ssl          # configure ports + HTTP/existing certs without running certbot
 #   sudo DEPLOY_USER=ubuntu bash deployment/setup-server.sh  # explicit SSH deploy user
+#   sudo CERTBOT_DNS_PLUGIN=dns_cloudflare CERTBOT_DNS_CREDENTIALS=/root/cloudflare.ini bash deployment/setup-server.sh
 #
 set -euo pipefail
 
@@ -226,42 +227,52 @@ fi
 
 LISTEN_PREFIX="${DETECTED_LISTEN_IP:+${DETECTED_LISTEN_IP}:}"
 CERT_CHAIN="/etc/letsencrypt/live/${DOMAIN_NAME}/fullchain.pem"
+WILDCARD_DOMAIN="*.${DOMAIN_NAME}"
+
+certificate_covers_wildcard() {
+  [ -f "$CERT_CHAIN" ] \
+    && command -v openssl >/dev/null 2>&1 \
+    && openssl x509 -in "$CERT_CHAIN" -noout -ext subjectAltName 2>/dev/null \
+      | grep -Fq "DNS:${WILDCARD_DOMAIN}"
+}
 
 echo "==> 3/4 Preparing ACME webroot & TLS certificates"
 $SUDO mkdir -p "${WEBROOT}/.well-known/acme-challenge"
 $SUDO chown -R www-data:www-data "${WEBROOT}" 2>/dev/null || true
 
-if [ "$SKIP_SSL" = "false" ] && [ ! -f "$CERT_CHAIN" ]; then
+if [ "$SKIP_SSL" = "false" ] && ! certificate_covers_wildcard; then
   if command -v certbot >/dev/null 2>&1; then
-    echo "    Installing temporary HTTP vhost for Let's Encrypt ACME challenge..."
-    tmp_http="$(mktemp)"
-    cat > "$tmp_http" <<EOF
-server {
-    listen ${LISTEN_PREFIX}80;
-    server_name ${DOMAIN_NAME} www.${DOMAIN_NAME};
-    location /.well-known/acme-challenge/ { root ${WEBROOT}; }
-    location / { return 301 https://\$host\$request_uri; }
-}
-server {
-    listen ${LISTEN_PREFIX}80;
-    server_name ${API_DOMAIN_NAME};
-    location /.well-known/acme-challenge/ { root ${WEBROOT}; }
-    location / { return 301 https://\$host\$request_uri; }
-}
-EOF
-    $SUDO install -m 0644 "$tmp_http" "$NGINX_CONF"
-    rm -f "$tmp_http"
-    $SUDO nginx -t
-    $SUDO systemctl reload nginx 2>/dev/null || $SUDO nginx -s reload
+    CERTBOT_DNS_PLUGIN="${CERTBOT_DNS_PLUGIN:-}"
+    CERTBOT_DNS_CREDENTIALS="${CERTBOT_DNS_CREDENTIALS:-}"
+    if [ -z "$CERTBOT_DNS_PLUGIN" ]; then
+      echo "error: ${WILDCARD_DOMAIN} requires DNS-01. Set CERTBOT_DNS_PLUGIN (for example dns_cloudflare)." >&2
+      exit 1
+    fi
 
-    $SUDO certbot certonly --webroot -w "${WEBROOT}" \
-      -d "${DOMAIN_NAME}" -d "www.${DOMAIN_NAME}" -d "${API_DOMAIN_NAME}" \
-      --non-interactive --agree-tos -m "${EMAIL}" --keep-until-expiring || {
-        echo "warning: certbot could not issue certs yet (verify DNS A records point here, then re-run)." >&2
-      }
+    plugin_flag="${CERTBOT_DNS_PLUGIN//_/-}"
+    dns_args=("--${plugin_flag}")
+    if [ -n "$CERTBOT_DNS_CREDENTIALS" ]; then
+      if [ ! -f "$CERTBOT_DNS_CREDENTIALS" ]; then
+        echo "error: CERTBOT_DNS_CREDENTIALS does not exist: ${CERTBOT_DNS_CREDENTIALS}" >&2
+        exit 1
+      fi
+      dns_args+=("--${plugin_flag}-credentials" "$CERTBOT_DNS_CREDENTIALS")
+    fi
+
+    echo "    Issuing/renewing TLS certificate for ${DOMAIN_NAME}, ${WILDCARD_DOMAIN}, and ${API_DOMAIN_NAME} via DNS-01..."
+    $SUDO certbot certonly "${dns_args[@]}" \
+      --cert-name "${DOMAIN_NAME}" --expand \
+      -d "${DOMAIN_NAME}" -d "${WILDCARD_DOMAIN}" -d "www.${DOMAIN_NAME}" -d "${API_DOMAIN_NAME}" \
+      --non-interactive --agree-tos -m "${EMAIL}" --keep-until-expiring
   else
-    echo "    certbot not installed; skipping automatic certificate issuance."
+    echo "error: certbot is required to issue the wildcard TLS certificate." >&2
+    exit 1
   fi
+fi
+
+if [ "$SKIP_SSL" = "false" ] && ! certificate_covers_wildcard; then
+  echo "error: the certificate at ${CERT_CHAIN} does not cover ${WILDCARD_DOMAIN}; refusing to install an invalid TLS vhost." >&2
+  exit 1
 fi
 
 echo "==> 4/4 Rendering ${NGINX_CONF} (web -> 127.0.0.1:${CHOSEN_WEB_PORT}, api -> 127.0.0.1:${CHOSEN_API_PORT})"
@@ -278,7 +289,7 @@ if [ -n "$DETECTED_LISTEN_IP" ]; then
     "$rendered"
 fi
 
-if [ -f "$CERT_CHAIN" ]; then
+if [ -f "$CERT_CHAIN" ] && certificate_covers_wildcard; then
   backup="$(mktemp)"
   if [ -f "$NGINX_CONF" ]; then $SUDO cp -p "$NGINX_CONF" "$backup"; fi
   $SUDO install -m 0644 "$rendered" "$NGINX_CONF"
