@@ -2,6 +2,7 @@ const path = require('node:path');
 const { Client } = require('pg');
 const { drizzle } = require('drizzle-orm/node-postgres');
 const { migrate } = require('drizzle-orm/node-postgres/migrator');
+const { seedPlatformDefaults } = require('./seed-platform.cjs');
 
 require('dotenv').config();
 
@@ -32,6 +33,8 @@ async function main() {
     const db = drizzle({ client });
     await migrate(db, { migrationsFolder: path.resolve(__dirname, '../drizzle') });
     console.log('[migrate-locked] migrations applied');
+    await seedPlatformDefaults(client);
+    console.log('[migrate-locked] platform defaults are ready');
   } catch (error) {
     console.error(`[migrate-locked] failed (${acquired ? 'during migration' : 'acquiring lock'}):`, error.message);
     process.exitCode = 1;

@@ -16,6 +16,7 @@
     "drizzle:generate": "drizzle-kit generate",
     "drizzle:migrate": "drizzle-kit migrate",
     "drizzle:migrate:locked": "node scripts/migrate-locked.cjs",
+    "seed:platform": "node scripts/seed-platform.cjs",
     "drizzle:push": "drizzle-kit push",
     "drizzle:studio": "drizzle-kit studio",
     "seed": "node scripts/seed.cjs"

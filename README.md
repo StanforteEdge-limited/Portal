@@ -106,6 +106,13 @@ inbound port 80 is reachable. No Cloudflare API token or DNS plugin is needed.
 This setup does not issue a wildcard certificate or route tenant subdomains;
 those require a separate DNS-01 and wildcard TLS configuration.
 
+## Automatic platform bootstrap
+
+The production migration step idempotently creates the global baseline
+permissions and roles (including Administrator and Tenant Owner) before the API
+starts. It does not create demo tenants, users, or business records. The same
+bootstrap can be run manually with `pnpm --filter portal-api-fastify seed:platform`.
+
 ## Optional production demo seed
 
 The production deployment does not seed demo data automatically. The seed

@@ -5,7 +5,7 @@ import { buildTestApp, TEST_API_PREFIX, appContainer } from '../../support/app';
 import { createTestDb, type TestDb } from '../../support/pg';
 import { seedBasicTenant } from '../../support/seed';
 import { AuthRoutes } from '$apps/identity/auth/routes';
-import { profile } from '$app/db/schema';
+import { profile, userRole } from '$app/db/schema';
 import { AUTH_ACCESS_COOKIE, AUTH_REFRESH_COOKIE } from '$core/auth/cookies';
 
 describe('auth routes (integration)', () => {
@@ -79,6 +79,31 @@ describe('auth routes (integration)', () => {
     expect(res.statusCode).toBe(401);
     const json = res.json();
     expect(json.success).toBe(false);
+  });
+
+  it('grants tenant owners admin permissions without a seeded admin role', async () => {
+    const ctx = await seedBasicTenant(db);
+    await db.client.delete(userRole).where(eq(userRole.profileId, ctx.userId));
+    await setPassword(ctx.userId, 'Password123!');
+
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: `${TEST_API_PREFIX}/auth/login`,
+      payload: { email: 'owner@example.com', password: 'Password123!' },
+    });
+
+    expect(loginRes.statusCode).toBe(200);
+    expect(loginRes.json().data.user.permissions).toContain('*');
+
+    const cookies = loginRes.headers['set-cookie'];
+    const statusRes = await app.inject({
+      method: 'GET',
+      url: `${TEST_API_PREFIX}/auth/status`,
+      headers: { cookie: Array.isArray(cookies) ? cookies.join('; ') : String(cookies || '') },
+    });
+
+    expect(statusRes.statusCode).toBe(200);
+    expect(statusRes.json().data.permissions).toContain('*');
   });
 
   it('POST /auth/refresh rotates tokens', async () => {

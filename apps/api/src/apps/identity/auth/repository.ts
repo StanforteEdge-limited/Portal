@@ -139,7 +139,7 @@ export class AuthService {
 
     const tenantContext = await this.resolveTenantContext(profile.id, organization.id);
     if (!tenantContext) this.throwUnauthorized('Tenant membership is required', 'AUTH_TENANT_REQUIRED');
-    const authContext = await this.buildAuthContext(profile.id, tenantContext.tenantId);
+    const authContext = await this.buildAuthContext(profile.id, tenantContext.tenantId, tenantContext.isOwner);
     const tokens = await this.issueTokens(profile.id, tenantContext.tenantId, authContext.permissions, authContext.roles);
     this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken, tokens.expiresIn);
 
@@ -292,7 +292,11 @@ export class AuthService {
     const tenantContext = activeTenantId
       ? await this.resolveTenantContext(profile.id, undefined, activeTenantId)
       : await this.resolveTenantContext(profile.id, profile.primaryOrganizationId);
-    const authContext = await this.buildAuthContext(profile.id, tenantContext?.tenantId);
+    const authContext = await this.buildAuthContext(
+      profile.id,
+      tenantContext?.tenantId,
+      tenantContext?.isOwner,
+    );
     return {
       id: profile.id.toString(),
       email: profile.email,
@@ -345,7 +349,7 @@ export class AuthService {
     const tenantContext = await this.resolveTenantContext(profileId, undefined, tenantId);
     if (!tenantContext) this.throwUnauthorized('Tenant membership is required', 'AUTH_TENANT_REQUIRED');
 
-    const authContext = await this.buildAuthContext(profileId, tenantContext.tenantId);
+    const authContext = await this.buildAuthContext(profileId, tenantContext.tenantId, tenantContext.isOwner);
     const tokens = await this.issueTokens(profileId, tenantContext.tenantId, authContext.permissions, authContext.roles);
     this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken, tokens.expiresIn);
 
@@ -435,7 +439,11 @@ export class AuthService {
 
     const tenantContext = await this.resolveTenantContext(tokenRow.profileId, undefined, tokenRow.tenantId);
     if (!tenantContext) this.throwUnauthorized('Tenant membership is required', 'AUTH_TENANT_REQUIRED');
-    const authContext = await this.buildAuthContext(tokenRow.profileId, tenantContext.tenantId);
+    const authContext = await this.buildAuthContext(
+      tokenRow.profileId,
+      tenantContext.tenantId,
+      tenantContext.isOwner,
+    );
 
     // Atomic single-use rotation: claim the refresh token row via DELETE ... RETURNING
     // so concurrent refresh requests cannot mint duplicate sessions.
@@ -638,7 +646,11 @@ export class AuthService {
 
       const tenantContext = await this.resolveTenantContext(profile.id, profile.primaryOrganizationId);
       if (!tenantContext) return `${appUrl}/login?error=tenant_context_missing`;
-      const authContext = await this.buildAuthContext(profile.id, tenantContext.tenantId);
+      const authContext = await this.buildAuthContext(
+        profile.id,
+        tenantContext.tenantId,
+        tenantContext.isOwner,
+      );
       const issued = await this.issueTokens(profile.id, tenantContext.tenantId, authContext.permissions, authContext.roles);
       this.setAuthCookies(res, issued.accessToken, issued.refreshToken, issued.expiresIn);
 
@@ -724,7 +736,9 @@ export class AuthService {
     const tenantContext = await this.resolveTenantContext(profileId, undefined, tenantId);
     if (!tenantContext) return null;
     const roles = await this.getUserRoles(profileId, tenantContext.tenantId);
-    const permissions = await this.getUserPermissions(profileId, roles, tenantContext.tenantId);
+    const permissions = tenantContext.isOwner
+      ? ['*']
+      : await this.getUserPermissions(profileId, roles, tenantContext.tenantId);
     return {
       tenantId: tenantContext.tenantId,
       membershipId: tenantContext.membershipId,
@@ -815,9 +829,11 @@ export class AuthService {
     });
   }
 
-  private async buildAuthContext(profileId: bigint, tenantId?: bigint) {
+  private async buildAuthContext(profileId: bigint, tenantId?: bigint, isTenantOwner = false) {
     const roles = await this.getUserRoles(profileId, tenantId);
-    const permissions = await this.getUserPermissions(profileId, roles, tenantId);
+    const permissions = isTenantOwner
+      ? ['*']
+      : await this.getUserPermissions(profileId, roles, tenantId);
     return { roles, permissions };
   }
 

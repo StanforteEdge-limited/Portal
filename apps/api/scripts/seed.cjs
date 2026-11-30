@@ -1,5 +1,6 @@
 const { Client } = require("pg");
 const bcrypt = require("bcryptjs");
+const { ensurePlatformDefaults } = require("./seed-platform.cjs");
 
 const connectionString =
   process.env.DATABASE_URL ||
@@ -24,82 +25,7 @@ async function runSeed() {
     const now = new Date();
     const defaultPassword = isProduction ? productionSeedPassword : "Password123!";
     const passwordHash = bcrypt.hashSync(defaultPassword, 10);
-
-    // 1. Ensure Global Permissions
-    const permissions = [
-      { slug: "*", name: "Super Administrator Wildcard", module: "system" },
-      { slug: "users.manage", name: "Manage Users & Accounts", module: "identity" },
-      { slug: "roles.manage", name: "Manage Roles & RBAC", module: "identity" },
-      { slug: "tenancy:read", name: "Read Tenant Configurations", module: "tenancy" },
-      { slug: "tenancy:write", name: "Update Tenant Configurations", module: "tenancy" },
-      { slug: "attendance.manage", name: "View and Manage Attendance", module: "hr" },
-      { slug: "payroll.manage", name: "Run and Authorize Payroll", module: "payroll" },
-      { slug: "procurement.manage", name: "Procurement Approvals", module: "procurement" },
-      { slug: "finance.manage", name: "Financial Ledger and Budgets", module: "finance" },
-      { slug: "requests.manage", name: "Submit Internal Requests", module: "requests" },
-      { slug: "requests.approve", name: "Approve Multi-Tier Requests", module: "requests" },
-    ];
-
-    const permMap = new Map();
-    for (const p of permissions) {
-      const existing = await client.query(
-        "SELECT id FROM sta_permissions WHERE slug = $1 AND tenant_id IS NULL",
-        [p.slug]
-      );
-      let permId;
-      if (existing.rows.length > 0) {
-        permId = existing.rows[0].id;
-      } else {
-        const insert = await client.query(
-          `INSERT INTO sta_permissions (name, slug, module, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-          [p.name, p.slug, p.module, now, now]
-        );
-        permId = insert.rows[0].id;
-      }
-      permMap.set(p.slug, permId);
-    }
-
-    // 2. Ensure Global System Roles
-    const roles = [
-      { slug: "administrator", name: "Administrator", desc: "Full administrative access" },
-      { slug: "owner", name: "Tenant Owner", desc: "Primary organization owner" },
-      { slug: "manager", name: "Department Manager", desc: "Approvals & department supervision" },
-      { slug: "employee", name: "Staff Member", desc: "Standard workforce portal access" },
-    ];
-
-    const roleMap = new Map();
-    for (const r of roles) {
-      const existing = await client.query(
-        "SELECT id FROM sta_roles WHERE slug = $1 AND tenant_id IS NULL",
-        [r.slug]
-      );
-      let roleId;
-      if (existing.rows.length > 0) {
-        roleId = existing.rows[0].id;
-      } else {
-        const insert = await client.query(
-          `INSERT INTO sta_roles (name, slug, description, is_system, is_active, created_at, updated_at)
-           VALUES ($1, $2, $3, true, true, $4, $5) RETURNING id`,
-          [r.name, r.slug, r.desc, now, now]
-        );
-        roleId = insert.rows[0].id;
-      }
-      roleMap.set(r.slug, roleId);
-    }
-
-    // Link all permissions to administrator and owner
-    for (const [permSlug, permId] of permMap.entries()) {
-      for (const roleSlug of ["administrator", "owner"]) {
-        const roleId = roleMap.get(roleSlug);
-        await client.query(
-          `INSERT INTO sta_role_permissions (role_id, permission_id)
-           VALUES ($1, $2)
-           ON CONFLICT DO NOTHING`,
-          [roleId, permId]
-        );
-      }
-    }
+    const { permMap, roleMap } = await ensurePlatformDefaults(client, now);
 
     // 3. Define Workspaces to Seed
     const workspaces = [
