@@ -169,10 +169,8 @@ jobs:
               fi
             fi
 
-            # Ensure free host ports are locked in .ports.env and merged into .env
-            if [ ! -f .ports.env ]; then
-              DEPLOYMENT_DIR="$deployment_dir" bash setup-server.sh --skip-ssl || true
-            fi
+            # Refresh the host Nginx vhost from .env so changed domains take effect.
+            DEPLOYMENT_DIR="$deployment_dir" bash setup-server.sh --skip-ssl
             if [ -f .ports.env ]; then
               while IFS='=' read -r k v; do
                 [ -z "$k" ] && continue
@@ -205,44 +203,3 @@ jobs:
             docker compose --env-file .env -f docker-compose.production.yml up -d --no-deps --remove-orphans web
             docker compose --env-file .env -f docker-compose.production.yml ps web
             docker image prune -a -f
-
-            # Sync host nginx edge config with the active FRONTEND_HOST_PORT, BACKEND_HOST_PORT, and optional SERVER_LISTEN_IP
-            web_port="$(sed -n 's/^FRONTEND_HOST_PORT=//p' .env | head -n1 | tr -d '\r"'\'')"
-            api_port="$(sed -n 's/^BACKEND_HOST_PORT=//p' .env | head -n1 | tr -d '\r"'\'')"
-            server_listen_ip="$(sed -n 's/^SERVER_LISTEN_IP=//p' .env | head -n1 | tr -d '\r"'\'')"
-            web_port="${web_port:-3200}"
-            api_port="${api_port:-8200}"
-
-            sed -i \
-              -e "s|127.0.0.1:3200|127.0.0.1:${web_port}|g" \
-              -e "s|127.0.0.1:8200|127.0.0.1:${api_port}|g" \
-              stanforteedge.conf
-            if [ -n "$server_listen_ip" ]; then
-              sed -i \
-                -e "s/listen 80;/listen ${server_listen_ip}:80;/g" \
-                -e "s/listen 443 ssl http2;/listen ${server_listen_ip}:443 ssl http2;/g" \
-                stanforteedge.conf
-            fi
-
-            if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
-            cert_chain=/etc/letsencrypt/live/stanforteedge.com/fullchain.pem
-            wildcard_cert_valid=false
-            if [ -r "$cert_chain" ] && openssl x509 -in "$cert_chain" -noout -ext subjectAltName 2>/dev/null | grep -Fq 'DNS:*.stanforteedge.com'; then
-              wildcard_cert_valid=true
-            fi
-            if [ -d /etc/nginx/conf.d ] && { [ -z "$SUDO" ] || sudo -n true 2>/dev/null; } && [ "$wildcard_cert_valid" = true ]; then
-              target=/etc/nginx/conf.d/stanforteedge.conf
-              backup="$(mktemp)"
-              if [ -f "$target" ]; then $SUDO cp -p "$target" "$backup"; fi
-              $SUDO install -m 0644 stanforteedge.conf "$target"
-              if $SUDO nginx -t; then
-                $SUDO systemctl reload nginx 2>/dev/null || $SUDO nginx -s reload
-                echo "Reloaded host nginx edge config."
-              else
-                if [ -s "$backup" ]; then $SUDO cp -p "$backup" "$target"; else $SUDO rm -f "$target"; fi
-                echo "::warning title=nginx reload skipped::'nginx -t' failed (run deployment/nginx/setup-stanforteedge.sh once to issue TLS certs); kept previous config."
-              fi
-              rm -f "$backup"
-            else
-              echo "::warning title=nginx config not installed::A valid *.stanforteedge.com certificate is required; run deployment/setup-server.sh with a Certbot DNS plugin."
-            fi
