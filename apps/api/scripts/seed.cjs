@@ -6,8 +6,13 @@ const connectionString =
   "postgresql://stanforte:stanforte-dev@localhost:5455/stanforte?schema=public";
 
 async function runSeed() {
-  if (String(process.env.NODE_ENV || '').toLowerCase() === "production" && process.env.ALLOW_PRODUCTION_SEED !== "true") {
+  const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === "production";
+  if (isProduction && process.env.ALLOW_PRODUCTION_SEED !== "true") {
     throw new Error("Refusing to run seed script in production. Set ALLOW_PRODUCTION_SEED=true only if intentional.");
+  }
+  const productionSeedPassword = process.env.PRODUCTION_SEED_PASSWORD || "";
+  if (isProduction && productionSeedPassword.length < 16) {
+    throw new Error("Production seeding requires PRODUCTION_SEED_PASSWORD to be at least 16 characters.");
   }
   const client = new Client({ connectionString });
   await client.connect();
@@ -17,7 +22,7 @@ async function runSeed() {
     await client.query("BEGIN");
 
     const now = new Date();
-    const defaultPassword = "Password123!";
+    const defaultPassword = isProduction ? productionSeedPassword : "Password123!";
     const passwordHash = bcrypt.hashSync(defaultPassword, 10);
 
     // 1. Ensure Global Permissions
@@ -243,20 +248,22 @@ async function runSeed() {
         let profileId;
         if (profileRes.rows.length > 0) {
           profileId = profileRes.rows[0].id;
-          await client.query(
-            `UPDATE sta_profiles
-             SET password_hash = $1,
-                 status = 'active',
-                 type = $2,
-                 first_name = $3,
-                 last_name = $4,
-                 primary_organization_id = $5,
-                 failed_login_attempts = 0,
-                 lockout_until = NULL,
-                 updated_at = $6
-             WHERE id = $7`,
-            [passwordHash, u.type, u.firstName, u.lastName, orgId, now, profileId]
-          );
+          if (!isProduction) {
+            await client.query(
+              `UPDATE sta_profiles
+               SET password_hash = $1,
+                   status = 'active',
+                   type = $2,
+                   first_name = $3,
+                   last_name = $4,
+                   primary_organization_id = $5,
+                   failed_login_attempts = 0,
+                   lockout_until = NULL,
+                   updated_at = $6
+               WHERE id = $7`,
+              [passwordHash, u.type, u.firstName, u.lastName, orgId, now, profileId]
+            );
+          }
         } else {
           profileRes = await client.query(
             `INSERT INTO sta_profiles (
@@ -817,17 +824,19 @@ async function runSeed() {
     }
 
     // 4. Also update existing default accounts if present
-    const legacyEmails = ["admin@stanforteedge.com", "staff@stanforteedge.com"];
-    for (const legacyEmail of legacyEmails) {
-      const res = await client.query("SELECT id FROM sta_profiles WHERE email = $1", [legacyEmail]);
-      if (res.rows.length > 0) {
-        await client.query(
-          `UPDATE sta_profiles
-           SET password_hash = $1, status = 'active', failed_login_attempts = 0, lockout_until = NULL
-           WHERE id = $2`,
-          [passwordHash, res.rows[0].id]
-        );
-        console.log(` Updated password for legacy account: ${legacyEmail}`);
+    if (!isProduction) {
+      const legacyEmails = ["admin@stanforteedge.com", "staff@stanforteedge.com"];
+      for (const legacyEmail of legacyEmails) {
+        const res = await client.query("SELECT id FROM sta_profiles WHERE email = $1", [legacyEmail]);
+        if (res.rows.length > 0) {
+          await client.query(
+            `UPDATE sta_profiles
+             SET password_hash = $1, status = 'active', failed_login_attempts = 0, lockout_until = NULL
+             WHERE id = $2`,
+            [passwordHash, res.rows[0].id]
+          );
+          console.log(` Updated password for legacy account: ${legacyEmail}`);
+        }
       }
     }
 

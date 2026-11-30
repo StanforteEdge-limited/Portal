@@ -106,6 +106,29 @@ inbound port 80 is reachable. No Cloudflare API token or DNS plugin is needed.
 This setup does not issue a wildcard certificate or route tenant subdomains;
 those require a separate DNS-01 and wildcard TLS configuration.
 
+## Optional production demo seed
+
+The production deployment does not seed demo data automatically. The seed
+script can be run manually, but it creates sample workspaces, users, and
+business data. In production it requires both `ALLOW_PRODUCTION_SEED=true`
+and a `PRODUCTION_SEED_PASSWORD` of at least 16 characters. Newly created
+fixture accounts share that temporary password; existing account passwords
+are not changed.
+
+Run this only on a fresh/test production database. It adds demo records and
+there is no automated cleanup; rotate the temporary password before real
+users depend on those accounts.
+
+```bash
+read -rsp 'Temporary seed password (16+ characters): ' PRODUCTION_SEED_PASSWORD
+printf '\n'
+docker compose --env-file .env -f docker-compose.production.yml exec -T \
+  -e ALLOW_PRODUCTION_SEED=true \
+  -e "PRODUCTION_SEED_PASSWORD=${PRODUCTION_SEED_PASSWORD}" \
+  api node scripts/seed.cjs
+unset PRODUCTION_SEED_PASSWORD
+```
+
 ## Contributing & PRs
 
 1. Branch from `development` or `main`.
