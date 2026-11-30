@@ -25,7 +25,8 @@ COPY apps/api apps/api
 
 RUN pnpm --filter @stanforte/contract build \
     && pnpm --dir apps/api build \
-    && CI=true pnpm prune --prod
+    && CI=true pnpm install --prod --filter portal-api-fastify... --frozen-lockfile \
+    && test -e apps/api/node_modules/pg/package.json
 
 # ---- runner --------------------------------------------------------------
 FROM node:20-alpine AS runner
