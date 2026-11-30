@@ -48,11 +48,41 @@ ENV_FILE="${DEPLOYMENT_DIR}/.env"
 
 PREFERRED_WEB_PORT="${FRONTEND_HOST_PORT:-3200}"
 PREFERRED_API_PORT="${BACKEND_HOST_PORT:-8200}"
-DOMAIN_NAME="${DOMAIN_NAME:-stanforteedge.com}"
-API_DOMAIN_NAME="${API_DOMAIN_NAME:-api.stanforteedge.com}"
-EMAIL="${LETSENCRYPT_EMAIL:-support@${DOMAIN_NAME}}"
 WEBROOT="/var/www/stanforteedge-webroot"
 NGINX_CONF="/etc/nginx/conf.d/stanforteedge.conf"
+
+# Read deployment settings without sourcing arbitrary shell code from .env.
+read_env_value() {
+  local key="$1"
+  [ -f "$ENV_FILE" ] || return 0
+  awk -v key="$key" '
+    {
+      line = $0
+      sub(/^[ \t]*/, "", line)
+      sub(/^export[ \t]+/, "", line)
+      separator = index(line, "=")
+      if (!separator || substr(line, 1, separator - 1) != key) next
+      value = substr(line, separator + 1)
+      sub(/[ \t]+#.*/, "", value)
+      sub(/^[ \t]+/, "", value)
+      sub(/[ \t]+$/, "", value)
+      if (substr(value, 1, 1) == "\"" && substr(value, length(value), 1) == "\"") {
+        value = substr(value, 2, length(value) - 2)
+      } else if (substr(value, 1, 1) == "\047" && substr(value, length(value), 1) == "\047") {
+        value = substr(value, 2, length(value) - 2)
+      }
+      result = value
+    }
+    END { print result }
+  ' "$ENV_FILE"
+}
+
+DOMAIN_NAME="${DOMAIN_NAME:-$(read_env_value DOMAIN_NAME)}"
+DOMAIN_NAME="${DOMAIN_NAME:-stanforteedge.com}"
+API_DOMAIN_NAME="${API_DOMAIN_NAME:-$(read_env_value API_DOMAIN_NAME)}"
+API_DOMAIN_NAME="${API_DOMAIN_NAME:-api.${DOMAIN_NAME}}"
+EMAIL="${LETSENCRYPT_EMAIL:-$(read_env_value LETSENCRYPT_EMAIL)}"
+EMAIL="${EMAIL:-support@${DOMAIN_NAME}}"
 
 # Load previously locked ports if re-running
 if [ -f "$PORTS_FILE" ]; then
