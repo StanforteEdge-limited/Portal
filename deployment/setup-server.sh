@@ -265,11 +265,85 @@ certificate_covers_required_hosts() {
     && openssl x509 -in "$CERT_CHAIN" -noout -checkhost "$API_DOMAIN_NAME" >/dev/null 2>&1
 }
 
+install_http_vhost() {
+  local rendered_http backup
+  rendered_http="$(mktemp)"
+  backup="$(mktemp)"
+  cat > "$rendered_http" <<EOF
+map \$http_upgrade \$portal_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+server {
+    listen ${LISTEN_PREFIX}80;
+    server_name ${API_DOMAIN_NAME};
+    location /.well-known/acme-challenge/ { root ${WEBROOT}; }
+    location / {
+        proxy_pass http://127.0.0.1:${CHOSEN_API_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$portal_connection_upgrade;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+server {
+    listen ${LISTEN_PREFIX}80;
+    server_name ${DOMAIN_NAME} www.${DOMAIN_NAME};
+    location /.well-known/acme-challenge/ { root ${WEBROOT}; }
+    location /v1/ {
+        proxy_pass http://127.0.0.1:${CHOSEN_API_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$portal_connection_upgrade;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+    location /socket.io/ {
+        proxy_pass http://127.0.0.1:${CHOSEN_API_PORT};
+        proxy_buffering off;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$portal_connection_upgrade;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:${CHOSEN_WEB_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$portal_connection_upgrade;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+EOF
+  if [ -f "$NGINX_CONF" ]; then $SUDO cp -p "$NGINX_CONF" "$backup"; fi
+  $SUDO install -m 0644 "$rendered_http" "$NGINX_CONF"
+  if $SUDO nginx -t; then
+    $SUDO systemctl reload nginx 2>/dev/null || $SUDO nginx -s reload
+  else
+    if [ -s "$backup" ]; then $SUDO cp -p "$backup" "$NGINX_CONF"; else $SUDO rm -f "$NGINX_CONF"; fi
+    rm -f "$backup" "$rendered_http"
+    echo "error: nginx -t failed; rolled back ${NGINX_CONF}" >&2
+    return 1
+  fi
+  rm -f "$backup" "$rendered_http"
+}
+
 echo "==> 3/4 Preparing ACME webroot & TLS certificates"
 $SUDO mkdir -p "${WEBROOT}/.well-known/acme-challenge"
 $SUDO chown -R www-data:www-data "${WEBROOT}" 2>/dev/null || true
 
 if [ "$SKIP_SSL" = "false" ] && ! certificate_covers_required_hosts; then
+  install_http_vhost
   if command -v certbot >/dev/null 2>&1; then
     echo "    Issuing/renewing TLS certificate for ${DOMAIN_NAME}, www.${DOMAIN_NAME}, and ${API_DOMAIN_NAME} via HTTP-01..."
     $SUDO certbot certonly --webroot -w "$WEBROOT" \
