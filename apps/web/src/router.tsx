@@ -222,9 +222,10 @@ function AnalyticsAdminGatedPage() {
   const userRoles = (user?.roles || []).map((r: any) =>
     typeof r === "string" ? r.toLowerCase() : (r?.name || "").toLowerCase(),
   );
-  const adminRoles = ["admin", "superadmin", "super_admin", "director", "hr_manager", "finance_manager"];
+  const adminRoles = ["admin", "administrator", "superadmin", "super_admin", "owner", "director", "hr_manager", "finance_manager"];
   const isAdmin =
     userRoles.some((r) => adminRoles.some((ar) => r.includes(ar))) ||
+    hasAnyPermission(user, ["*"]) ||
     (user?.permissions || []).some(
       (p: string) => p.startsWith("admin.") || p.startsWith("finance.") || p.startsWith("hr."),
     );
