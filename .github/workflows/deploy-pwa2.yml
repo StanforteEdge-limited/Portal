@@ -170,7 +170,11 @@ jobs:
             fi
 
             # Refresh the host Nginx vhost from .env so changed domains take effect.
-            DEPLOYMENT_DIR="$deployment_dir" bash setup-server.sh --skip-ssl
+            if [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; then
+              DEPLOYMENT_DIR="$deployment_dir" bash setup-server.sh --skip-ssl
+            else
+              echo "::warning title=Nginx config skipped::The SSH deploy user needs root or passwordless sudo to update host Nginx."
+            fi
             if [ -f .ports.env ]; then
               while IFS='=' read -r k v; do
                 [ -z "$k" ] && continue
