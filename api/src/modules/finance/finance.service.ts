@@ -827,7 +827,7 @@ export class FinanceService {
           },
           notifiableType: 'request',
           notifiableId: request.id,
-          emailSubject: `Request disbursed (${formattedRequestNumber})`,
+          emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
           emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
         });
         traceLog(`disburseRequest:notification-complete requestId=${id.toString()}`);
@@ -5363,6 +5363,17 @@ export class FinanceService {
       }
     });
     return `PV/${year}/${String(count + 1).padStart(3, '0')}`;
+  }
+
+  /** One fixed subject per request so every email about it lands in the same inbox conversation. */
+  private async getRequestEmailSubject(requestId: bigint, formattedRequestNumber: string): Promise<string> {
+    const row = await this.prisma.requestInstance.findUnique({
+      where: { id: requestId },
+      select: { data: true, requestType: { select: { name: true } } }
+    });
+    const data = row?.data && typeof row.data === 'object' && !Array.isArray(row.data) ? (row.data as Record<string, unknown>) : {};
+    const title = String(data.title || row?.requestType?.name || '').trim().slice(0, 80);
+    return title ? `${formattedRequestNumber}: ${title}` : formattedRequestNumber;
   }
 
   private async getFormattedRequestNumber(requestId: bigint): Promise<string> {
