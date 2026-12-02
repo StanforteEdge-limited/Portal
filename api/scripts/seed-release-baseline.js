@@ -20,8 +20,8 @@ function main() {
 
   console.log('\nRelease baseline seed completed.');
   console.log('Next recommended steps:');
-  console.log('1. npm run seed:first-user');
-  console.log('2. npm run seed:grant-all-roles   (if needed for initial super tester)');
+  console.log('1. pnpm run seed:first-user');
+  console.log('2. pnpm run seed:grant-all-roles   (if needed for initial super tester)');
   console.log('3. Verify taxonomy, teams, organizations, projects in admin settings UI.');
 }
 
