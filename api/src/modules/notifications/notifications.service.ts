@@ -87,6 +87,7 @@ export class NotificationsService {
           const result = await this.mailService.send({
             to: recipientEmail,
             subject: input.emailSubject ?? input.title,
+            heading: input.title,
             text: input.message,
             html: input.emailHtml,
             portalUrl: this.resolveEmailPortalUrl(input),

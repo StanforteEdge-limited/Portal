@@ -1104,10 +1104,7 @@ export class RequestsService {
         data: { requestId: request.id.toString(), comment: dto.comment },
         notifiableType: 'request',
         notifiableId: request.id,
-        emailSubject:
-          request.status === 'returned'
-            ? `Request resubmitted (${formattedRequestNumber})`
-            : `Request submitted (${formattedRequestNumber})`,
+        emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
         emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
       });
 
@@ -1115,7 +1112,7 @@ export class RequestsService {
         await this.notifyCurrentApprovers(
           request.id,
           `Request ${formattedRequestNumber} has been sent to you for approval.`,
-          `Request pending approval (${formattedRequestNumber})`,
+          await this.getRequestEmailSubject(request.id, formattedRequestNumber),
           userId,
           dto.comment
         );
@@ -1174,13 +1171,13 @@ export class RequestsService {
         await this.notifyCurrentApprovers(
           request.id,
           `Request ${formattedRequestNumber} has been sent to you for approval.`,
-          `Request pending approval (${formattedRequestNumber})`,
+          await this.getRequestEmailSubject(request.id, formattedRequestNumber),
           userId
         );
         await this.notifyPreviousApprovers(
           request.id,
           `Request #${request.id.toString()} has been approved/cleared and moved to the next step.`,
-          `Request Update (${formattedRequestNumber})`,
+          await this.getRequestEmailSubject(request.id, formattedRequestNumber),
           userId,
           effectiveComment
         );
@@ -1217,16 +1214,18 @@ export class RequestsService {
         data: { requestId: request.id.toString(), comment: effectiveComment },
         notifiableType: 'request',
         notifiableId: request.id,
-        emailSubject: `Request approved (${formattedRequestNumber})`,
+        emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
         emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
       });
 
       await this.notifyPreviousApprovers(
         request.id,
         approvalMessage,
-        `Request Update (${formattedRequestNumber})`,
+        await this.getRequestEmailSubject(request.id, formattedRequestNumber),
         userId,
-        effectiveComment
+        effectiveComment,
+        undefined,
+        true
       );
     } catch (error) {
       console.error('approveRequest notification failed', error);
@@ -1295,16 +1294,18 @@ export class RequestsService {
         data: { requestId: request.id.toString(), comment: dto.comment },
         notifiableType: 'request',
         notifiableId: request.id,
-        emailSubject: `Request rejected (${formattedRequestNumber})`,
+        emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
         emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
       });
 
       await this.notifyPreviousApprovers(
         request.id,
         rejectionMessage,
-        `Request Update (${formattedRequestNumber})`,
+        await this.getRequestEmailSubject(request.id, formattedRequestNumber),
         userId,
-        dto.comment
+        dto.comment,
+        undefined,
+        true
       );
     } catch (error) {
       console.error('rejectRequest notification failed', error);
@@ -1387,9 +1388,19 @@ export class RequestsService {
           data: { requestId: request.id.toString(), comment: reason },
           notifiableType: 'request',
           notifiableId: request.id,
-          emailSubject: `Request returned for edit (${formattedRequestNumber})`,
+          emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
           emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
         });
+
+        await this.notifyPreviousApprovers(
+          request.id,
+          returnedMessage,
+          await this.getRequestEmailSubject(request.id, formattedRequestNumber),
+          userId,
+          reason,
+          request.workflowInstanceId, // request row no longer links it after return
+          true
+        );
       } catch (error) {
         console.error('returnRequest notification failed', error);
       }
@@ -1892,7 +1903,7 @@ export class RequestsService {
       data: { requestId: request.id.toString() },
       notifiableType: 'request',
       notifiableId: request.id,
-      emailSubject: `Disbursement confirmed (${formattedRequestNumber})`,
+      emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
       emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
     });
 
@@ -1963,7 +1974,7 @@ export class RequestsService {
       data: { requestId: request.id.toString(), voucher_id: voucher.id },
       notifiableType: 'request',
       notifiableId: request.id,
-      emailSubject: `Disbursement confirmed (${formattedRequestNumber})`,
+      emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
       emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
     });
 
@@ -2045,7 +2056,7 @@ export class RequestsService {
       },
       notifiableType: 'request',
       notifiableId: request.id,
-      emailSubject: `Retirement submitted (${formattedRequestNumber})`,
+      emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
       emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
     });
 
@@ -2136,7 +2147,7 @@ export class RequestsService {
         data: { requestId: request.id.toString(), voucher_id: voucher.id, voucher_number: voucher.voucherNumber },
         notifiableType: 'request',
         notifiableId: request.id,
-        emailSubject: `Retirement verified (${formattedRequestNumber})`,
+        emailSubject: await this.getRequestEmailSubject(request.id, formattedRequestNumber),
         emailThreadKey: this.getRequestThreadKey(formattedRequestNumber)
       });
     }
@@ -2791,6 +2802,17 @@ export class RequestsService {
     const rawPrefix = (codePrefix || 'REQ').toUpperCase();
     const prefix = rawPrefix.includes('PC') ? 'PC' : rawPrefix.includes('OP') ? 'OP' : rawPrefix;
     return `${prefix}/${year}/${requestId.toString()}`;
+  }
+
+  /** One fixed subject per request so every email about it lands in the same inbox conversation. */
+  private async getRequestEmailSubject(requestId: bigint, formattedRequestNumber: string): Promise<string> {
+    const row = await this.prisma.requestInstance.findUnique({
+      where: { id: requestId },
+      select: { data: true, requestType: { select: { name: true } } }
+    });
+    const data = row?.data && typeof row.data === 'object' && !Array.isArray(row.data) ? (row.data as Record<string, unknown>) : {};
+    const title = String(data.title || row?.requestType?.name || '').trim().slice(0, 80);
+    return title ? `${formattedRequestNumber}: ${title}` : formattedRequestNumber;
   }
 
   private async getFormattedRequestNumber(requestId: bigint): Promise<string> {
@@ -3455,7 +3477,8 @@ export class RequestsService {
     emailSubject: string,
     excludedUserId?: string,
     comment?: string,
-    workflowInstanceId?: string | null
+    workflowInstanceId?: string | null,
+    skipRequester = false // true when the caller already notified the requester directly
   ) {
     let instanceId = workflowInstanceId;
     if (!instanceId) {
@@ -3468,7 +3491,7 @@ export class RequestsService {
     if (!instanceId) return;
 
     const history = await this.prisma.workflowHistory.findMany({
-      where: { instanceId },
+      where: { instanceId, ...(skipRequester ? { action: { not: 'start' } } : {}) },
       select: { performedBy: true }
     });
 

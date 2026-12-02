@@ -6,6 +6,8 @@ import { toBigInt } from '../utils/ids';
 type SendMailInput = {
   to: string;
   subject: string;
+  /** What happened (e.g. 'Request returned for edit'); shown as the heading and inbox preview while the subject stays fixed per thread. */
+  heading?: string;
   text: string;
   html?: string;
   portalUrl?: string;
@@ -69,6 +71,8 @@ export class MailService {
     const year = new Date().getFullYear();
     const logoUrl = process.env.MAIL_LOGO_URL || '';
     const safeSubject = escapeHtml(input.subject);
+    const safeHeading = escapeHtml(input.heading || input.subject);
+    const safePreheader = escapeHtml([input.heading, input.text].filter(Boolean).join(' — ').slice(0, 160));
     const safeTextAsHtml = escapeHtml(input.text).replace(/\n/g, '<br />');
     const bodyContent =
       input.html && input.html.trim().length > 0
@@ -83,6 +87,7 @@ export class MailService {
   <title>${safeSubject}</title>
 </head>
 <body style="margin:0; padding:0; background:#f3f6fb; font-family:Segoe UI, Arial, Helvetica, sans-serif;">
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all;">${safePreheader}</div>
   <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f3f6fb; padding:24px 12px;">
     <tr>
       <td align="center">
@@ -101,7 +106,7 @@ export class MailService {
           </tr>
           <tr>
             <td style="padding:28px 24px 18px;">
-              <h1 style="margin:0 0 8px; font-size:22px; line-height:1.3; color:#0f172a;">${safeSubject}</h1>
+              <h1 style="margin:0 0 8px; font-size:22px; line-height:1.3; color:#0f172a;">${safeHeading}</h1>
               <p style="margin:0; font-size:14px; color:#64748b;">Notification from your Stanforte Edge Portal</p>
             </td>
           </tr>
@@ -133,6 +138,18 @@ export class MailService {
 </html>`;
   }
 
+  private async isFirstInThread(threadKey: string, to: string): Promise<boolean> {
+    try {
+      const prior = await this.prisma.emailLog.findFirst({
+        where: { threadKey, toEmail: to, status: 'sent' },
+        select: { id: true }
+      });
+      return !prior;
+    } catch {
+      return false; // lookup failure: fall back to replying to the root
+    }
+  }
+
   async send(input: SendMailInput) {
     const renderedHtml = this.renderEmailHtml(input);
     if (!this.transporter || !process.env.MAIL_FROM) {
@@ -161,7 +178,11 @@ export class MailService {
     const domain = process.env.MAIL_MESSAGE_ID_DOMAIN || 'stanforteedge.local';
     const normalizedThread = (input.threadKey || 'general').replace(/[^a-zA-Z0-9_.-]/g, '-').toLowerCase();
     const rootThreadMessageId = `<thread-${normalizedThread}@${domain}>`;
-    const messageId = `<thread-${normalizedThread}-${Date.now()}-${Math.random().toString(16).slice(2)}@${domain}>`;
+    // The first email of a thread to a recipient becomes the root that later emails reply to.
+    const isThreadRoot = input.threadKey ? await this.isFirstInThread(input.threadKey, input.to) : false;
+    const messageId = isThreadRoot
+      ? rootThreadMessageId
+      : `<thread-${normalizedThread}-${Date.now()}-${Math.random().toString(16).slice(2)}@${domain}>`;
 
     try {
       const fromName = (process.env.MAIL_FROM_NAME || '').trim();
@@ -176,8 +197,7 @@ export class MailService {
         html: renderedHtml,
         attachments: input.attachments,
         messageId,
-        inReplyTo: rootThreadMessageId,
-        references: [rootThreadMessageId]
+        ...(isThreadRoot ? {} : { inReplyTo: rootThreadMessageId, references: [rootThreadMessageId] })
       });
 
       try {

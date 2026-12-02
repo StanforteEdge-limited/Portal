@@ -1,24 +1,16 @@
 {
   "name": "stanforteedge-portal",
   "private": true,
-  "workspaces": [
-    "PWA",
-    "apps/pwa",
-    "apps/shared",
-    "api"
-  ],
   "scripts": {
-    "dev": "npm run dev -w api",
-    "dev:pwa": "npm run dev -w PWA",
-    "dev:pwa2": "npm run dev -w apps/pwa",
-    "dev:api": "npm run dev -w api",
-    "build": "npm run build -w api",
-    "build:pwa": "npm run build -w PWA",
-    "build:pwa2": "npm run build -w apps/pwa",
-    "build:api": "npm run build -w api",
-    "deploy:server": "npm run deploy:server -w api",
-    "tauri:dev": "npm run tauri:dev -w apps/pwa",
-    "tauri:build": "npm run tauri:build -w apps/pwa"
+    "dev": "pnpm --filter ./api run dev",
+    "dev:pwa2": "pnpm --filter ./apps/pwa run dev",
+    "dev:api": "pnpm --filter ./api run dev",
+    "build": "pnpm --filter ./api run build",
+    "build:pwa2": "pnpm --filter ./apps/pwa run build",
+    "build:api": "pnpm --filter ./api run build",
+    "deploy:server": "pnpm --filter ./api run deploy:server",
+    "tauri:dev": "pnpm --filter ./apps/pwa run tauri:dev",
+    "tauri:build": "pnpm --filter ./apps/pwa run tauri:build"
   },
   "overrides": {
     "react": "18.2.0",

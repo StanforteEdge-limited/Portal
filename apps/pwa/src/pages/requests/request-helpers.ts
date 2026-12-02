@@ -1,6 +1,7 @@
 import { formatCurrency } from "@stanforte/shared";
 import type { RequestGroupOption, RequestRecord, RequestTypeOption } from "@/pages/requests/requests-api";
 import type { WorkflowStep, WorkflowStepStatus } from "@/shared";
+import type { ManagedTaxonomy } from "@/pages/requests/taxonomy-api";
 
 export type WorkflowType = "payment" | "leave" | "loan" | "procurement" | "other";
 
@@ -677,3 +678,16 @@ export function requestHasDraftHistory(request: any) {
 
 export const DEFAULT_CERTIFICATE_REASON =
   "No supporting receipt is available for the full amount because the expense was settled without a formal receipt or the receipt could not be obtained in time for retirement.";
+
+/** Resolve stored category term ids (category_id + category_ids) to labels across all taxonomies, inactive included. */
+export function resolveCategoryName(
+  taxonomies: ManagedTaxonomy[] | null | undefined,
+  data: Record<string, unknown>,
+): string {
+  const extra = data.category_ids && typeof data.category_ids === "object" ? Object.values(data.category_ids) : [];
+  const ids = [...new Set([data.category_id, ...extra].map((v) => String(v ?? "")).filter(Boolean))];
+  const terms = (taxonomies ?? []).flatMap((t) => t.terms ?? []);
+  const labels = ids.map((id) => terms.find((term) => term.id === id)?.label).filter(Boolean);
+  // never show a raw term id; fall back to the stored name
+  return labels.length ? labels.join(", ") : String(data.category_name || "-");
+}

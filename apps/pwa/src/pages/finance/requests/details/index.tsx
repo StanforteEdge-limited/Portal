@@ -28,6 +28,7 @@ import {
   rejectRequest,
   listGroups,
   retireRequest,
+  returnRequest,
   submitRequest,
 } from "@/pages/requests/requests-api";
 import {
@@ -42,6 +43,7 @@ import {
   formatViewerRequestStatus,
   requestCategoryFromRecord,
   requestStatusTone,
+  resolveCategoryName,
 } from "@/pages/requests/request-helpers";
 import type { FinancePaymentVoucherRecord } from "@/shared";
 import type { MyOrganization, ProjectOption, TeamOption } from "@/pages/requests/requests-api";
@@ -148,8 +150,8 @@ export function FinanceRequestDetailsPage() {
     { ttlMs: 1000 * 60 * 10, storage: "memory" },
   );
   const { data: managedTaxonomies } = useCachedQuery(
-    "requests:taxonomies",
-    () => listManagedTaxonomies({ include_inactive: false }),
+    "requests:taxonomies:all",
+    () => listManagedTaxonomies({ include_inactive: true }),
     { ttlMs: 1000 * 60 * 10, storage: "memory" },
   );
   const { data: tagsResponse } = useCachedQuery(
@@ -180,17 +182,7 @@ export function FinanceRequestDetailsPage() {
   const statusTone = requestStatusTone(request?.status);
   const requestData =
     request?.data && typeof request.data === "object" ? request.data : {};
-  const categoryTaxonomyKey = String(
-    request?.request_type?.taxonomy_keys?.[0] || "",
-  );
-  const categoryTaxonomy = managedTaxonomies?.find(
-    (taxonomy) => taxonomy.key === categoryTaxonomyKey,
-  );
-  const categoryName =
-    categoryTaxonomy?.terms?.find(
-      (entry) => entry.id === String(requestData.category_id || ""),
-    )?.label ||
-    String(requestData.category_name || requestData.category_id || "-");
+  const categoryName = resolveCategoryName(managedTaxonomies, requestData);
   const requestTags = tagsResponse?.tags ?? [];
   const projectName =
     projects?.find(
@@ -878,6 +870,17 @@ export function FinanceRequestDetailsPage() {
         await approveRequest(id, actionComment.trim() || undefined);
       } else if (action === "reject") {
         await rejectRequest(id, actionComment.trim() || undefined);
+      } else if (action === "return") {
+        const reason = actionComment.trim();
+        if (!reason) {
+          showToast({
+            tone: "warning",
+            title: "Return note required",
+            message: "Please add a reason so the requester knows what to correct before resubmitting.",
+          });
+          return;
+        }
+        await returnRequest(id, reason);
       } else if (action === "disburse") {
         const traceId =
           typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -1034,6 +1037,8 @@ export function FinanceRequestDetailsPage() {
                 : "Your approval has been recorded."
               : action === "reject"
                 ? "Your rejection has been recorded."
+                : action === "return"
+                  ? "The request has been returned to the requester for correction."
                 : action === "disburse"
                   ? disburseMode === "edit"
                     ? "The payment voucher has been updated."

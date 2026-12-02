@@ -734,6 +734,7 @@ model EmailLog {
 
   @@index([userId])
   @@index([status])
+  @@index([threadKey, toEmail])
   @@index([notifiableType, notifiableId])
   @@map("sta_email_logs")
 }
