@@ -479,7 +479,8 @@ export class RequestsService {
               notes: item.notes ?? null,
               bankName: item.bank_name ?? null,
               accountNumber: item.account_number ?? null,
-              accountName: item.account_name ?? null
+              accountName: item.account_name ?? null,
+              vendorId: item.vendor_id ?? null
             }
           });
           if (fileIds.length > 0) {
@@ -621,7 +622,8 @@ export class RequestsService {
               fileId: fileIds[0] ?? null,
               bankName: item.bank_name ?? null,
               accountNumber: item.account_number ?? null,
-              accountName: item.account_name ?? null
+              accountName: item.account_name ?? null,
+              vendorId: item.vendor_id ?? null
             }
           });
           if (fileIds.length > 0) {
@@ -872,7 +874,8 @@ export class RequestsService {
               fileId: fileIds[0] ?? null,
               bankName: item.bank_name ?? null,
               accountNumber: item.account_number ?? null,
-              accountName: item.account_name ?? null
+              accountName: item.account_name ?? null,
+              vendorId: item.vendor_id ?? null
             }
           });
           if (fileIds.length > 0) {
@@ -1601,7 +1604,8 @@ export class RequestsService {
                 notes: item.notes ?? null,
                 bankName: item.bank_name ?? null,
                 accountNumber: item.account_number ?? null,
-                accountName: item.account_name ?? null
+                accountName: item.account_name ?? null,
+                vendorId: item.vendor_id ?? null
               }
             });
             if (fileIds.length > 0) {
@@ -2791,6 +2795,8 @@ export class RequestsService {
           bank_name: item.bankName ?? null,
           account_number: item.accountNumber ?? null,
           account_name: item.accountName ?? null,
+          vendor_id: item.vendorId ?? null,
+          vendor_name: item.vendor?.name ?? null,
           file: files[0] ?? null,
           files
         };

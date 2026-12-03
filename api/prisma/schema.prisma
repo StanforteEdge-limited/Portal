@@ -997,11 +997,13 @@ model RequestItem {
   bankName      String?   @map("bank_name") @db.VarChar(120)
   accountNumber String?   @map("account_number") @db.VarChar(50)
   accountName   String?   @map("account_name") @db.VarChar(120)
+  vendorId      String?   @map("vendor_id") @db.Uuid
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
   request      RequestInstance             @relation(fields: [requestId], references: [id], onDelete: Cascade)
   file         FileAsset?                  @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  vendor       FinanceContact?             @relation("RequestItemVendor", fields: [vendorId], references: [id], onDelete: SetNull)
   files        RequestItemFile[]
   voucherItems FinancePaymentVoucherItem[]
 
@@ -1009,6 +1011,7 @@ model RequestItem {
   @@index([fileId])
   @@index([categoryId])
   @@index([subcategoryId])
+  @@index([vendorId])
   @@map("sta_request_items")
 }
 
@@ -1549,6 +1552,7 @@ model FinanceContact {
   salesInvoices     FinanceSalesInvoice[]
   receipts          FinanceReceipt[]
   procurementOrders ProcurementOrder[]        @relation("ProcurementOrderVendor")
+  requestItems      RequestItem[]             @relation("RequestItemVendor")
   vendorPortalUsers VendorPortalUser[]        @relation("VendorPortalUsers")
 
   @@unique([organizationId, name], name: "unique_finance_contact_name_per_org")

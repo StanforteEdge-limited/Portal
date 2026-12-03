@@ -1094,6 +1094,7 @@ export class DocumentGeneratorService {
       items: {
         include: {
           file: true,
+          vendor: { select: { id: true, name: true } },
           files: {
             include: { file: true },
             orderBy: { sortOrder: 'asc' as const },

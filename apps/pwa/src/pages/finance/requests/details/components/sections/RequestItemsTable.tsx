@@ -11,6 +11,7 @@ import {
   TableHeaderRow,
   TableRow,
 } from "@/shared";
+import { formatItemBankDetails } from "@/pages/requests/request-helpers";
 import { formatCurrency } from "@stanforte/shared";
 import { useRequestDetails } from "../../context";
 
@@ -58,9 +59,16 @@ export function RequestItemsTable() {
                           </span>
                         ) : null}
                       </div>
-                      <p className="mt-1 text-xs leading-5 text-slate-500">
-                        {item.notes || ""}
-                      </p>
+                      {item.notes ? (
+                          <p className="mt-1 text-xs leading-5 text-slate-500">
+                            <span className="font-semibold text-slate-700">Note:</span> {item.notes}
+                          </p>
+                        ) : null}
+                        {formatItemBankDetails(item) ? (
+                          <p className="mt-1 text-xs leading-5 text-slate-600">
+                            <span className="font-semibold text-slate-700">Pay to:</span> {formatItemBankDetails(item)}
+                          </p>
+                        ) : null}
                     </div>
                   </TableCell>
                   <TableCell className="w-14 text-center text-sm font-semibold text-slate-700">
