@@ -71,7 +71,7 @@ export const PaymentRequestFormPage = forwardRef<RequestFormHandle, Props>(({
           quantity: String(item.quantity ?? 1),
           unit_price: String(item.amount ?? ""),
           notes: item.notes ?? "",
-          vendor_id: "",
+          vendor_id: item.vendor_id ?? "",
           bank_name: item.bank_name ?? "",
           account_number: item.account_number ?? "",
           account_name: item.account_name ?? "",

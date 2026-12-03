@@ -60,6 +60,11 @@ class ManualItemDto {
   @IsUUID('4', { each: true })
   file_ids?: string[];
 
+  @ApiPropertyOptional({ example: 'b3e8b369-0eca-454f-a8f8-46b780bc6264' })
+  @IsOptional()
+  @IsUUID()
+  vendor_id?: string;
+
   @ApiPropertyOptional({ example: 'GTBank' })
   @IsOptional()
   @IsString()

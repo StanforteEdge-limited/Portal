@@ -26,6 +26,7 @@ import {
   formatRequestStatus,
   DEFAULT_CERTIFICATE_REASON,
 } from "@/pages/requests/request-helpers";
+import { formatItemBankDetails } from "@/pages/requests/request-helpers";
 import { formatCurrency, formatDisplayDate } from "@stanforte/shared";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { useMemo, useState } from "react";
@@ -225,9 +226,16 @@ export function PaymentRequestBody() {
                               </span>
                             ) : null}
                           </div>
+                          {item.notes ? (
                           <p className="mt-1 text-xs leading-5 text-slate-500">
-                            {item.notes || ""}
+                            <span className="font-semibold text-slate-700">Note:</span> {item.notes}
                           </p>
+                        ) : null}
+                        {formatItemBankDetails(item) ? (
+                          <p className="mt-1 text-xs leading-5 text-slate-600">
+                            <span className="font-semibold text-slate-700">Pay to:</span> {formatItemBankDetails(item)}
+                          </p>
+                        ) : null}
                         </div>
                       </TableCell>
                       <TableCell className="text-sm font-semibold text-slate-700">
@@ -403,7 +411,12 @@ export function PaymentRequestBody() {
                         </div>
                         {item.notes ? (
                           <p className="mt-1 text-xs leading-5 text-slate-500">
-                            {item.notes}
+                            <span className="font-semibold text-slate-700">Note:</span> {item.notes}
+                          </p>
+                        ) : null}
+                        {formatItemBankDetails(item) ? (
+                          <p className="mt-1 text-xs leading-5 text-slate-600">
+                            <span className="font-semibold text-slate-700">Pay to:</span> {formatItemBankDetails(item)}
                           </p>
                         ) : null}
                       </div>

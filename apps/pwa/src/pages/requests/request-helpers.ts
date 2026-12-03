@@ -691,3 +691,7 @@ export function resolveCategoryName(
   // never show a raw term id; fall back to the stored name
   return labels.length ? labels.join(", ") : String(data.category_name || "-");
 }
+
+export function formatItemBankDetails(item: { vendor_name?: string | null; bank_name?: string | null; account_number?: string | null; account_name?: string | null }): string {
+  return [item.vendor_name, item.bank_name, item.account_number, item.account_name].filter(Boolean).join(" · ");
+}

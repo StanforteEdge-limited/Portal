@@ -58,6 +58,8 @@ export type RequestRecord = {
     quantity?: number;
     notes?: string | null;
     file_id?: string | null;
+    vendor_id?: string | null;
+    vendor_name?: string | null;
     bank_name?: string | null;
     account_number?: string | null;
     account_name?: string | null;
@@ -172,6 +174,7 @@ export type RequestItemRecord = {
   quantity: number;
   notes?: string;
   vendor_id?: string;
+  vendor_name?: string | null;
   file_id?: string;
   file_ids?: string[];
   bank_name?: string;
