@@ -293,6 +293,16 @@ export function RequestFormPage() {
 
   async function handleSave(submitAfterSave: boolean) {
     try {
+      if (!form.team_id) {
+        showToast({
+          tone: "warning",
+          title: "Select your team",
+          message: groupOptions.length
+            ? "Every request must belong to a team."
+            : "You are not in any team yet. Ask HR to add you to a team before making a request.",
+        });
+        return;
+      }
       const result = requestFormRef.current?.validateAndBuild();
       if (!result) return;
       if ("error" in result) {
