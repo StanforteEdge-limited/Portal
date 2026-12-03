@@ -922,6 +922,10 @@ function FinanceManualEntryPage() {
       setNotice({ tone: "warning", message: "Request type and staff are required." });
       return;
     }
+    if (!form.team_id) {
+      setNotice({ tone: "warning", message: "Select a team. Every request must belong to a team." });
+      return;
+    }
     if (form.request_id && !/^\d+$/.test(form.request_id)) {
       setNotice({ tone: "warning", message: "Request ID must be digits only (e.g. 25)." });
       return;

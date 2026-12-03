@@ -513,10 +513,9 @@ export class RequestsService {
     });
     if (!staff) throw new BadRequestException('Invalid staff_id');
 
-    if (dto.team_id) {
-      const team = await this.prisma.group.findUnique({ where: { id: toBigInt(dto.team_id) }, select: { id: true } });
-      if (!team) throw new BadRequestException('Invalid team_id');
-    }
+    if (!dto.team_id) throw new BadRequestException('Select a team. Every request must belong to a team.');
+    const team = await this.prisma.group.findUnique({ where: { id: toBigInt(dto.team_id) }, select: { id: true } });
+    if (!team) throw new BadRequestException('Invalid team_id');
     if (dto.organization_id) {
       const organization = await this.prisma.organization.findUnique({
         where: { id: toBigInt(dto.organization_id) },
@@ -739,10 +738,9 @@ export class RequestsService {
     });
     if (!staff) throw new BadRequestException('Invalid staff_id');
 
-    if (dto.team_id) {
-      const team = await this.prisma.group.findUnique({ where: { id: toBigInt(dto.team_id) }, select: { id: true } });
-      if (!team) throw new BadRequestException('Invalid team_id');
-    }
+    if (!dto.team_id) throw new BadRequestException('Select a team. Every request must belong to a team.');
+    const team = await this.prisma.group.findUnique({ where: { id: toBigInt(dto.team_id) }, select: { id: true } });
+    if (!team) throw new BadRequestException('Invalid team_id');
     if (dto.organization_id) {
       const organization = await this.prisma.organization.findUnique({
         where: { id: toBigInt(dto.organization_id) },
@@ -1051,6 +1049,9 @@ export class RequestsService {
     }
     if (!['draft', 'returned'].includes(request.status)) {
       throw new BadRequestException('Request is not editable for submission');
+    }
+    if (!request.teamId) {
+      throw new BadRequestException('Select your team before submitting. Every request must belong to a team.');
     }
 
     const submitAction = request.status === 'returned' ? 'resubmit' : 'submit';
