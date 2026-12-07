@@ -30,8 +30,27 @@ import { employeesPermissions } from './permissions';
 /** Mounted at `/v1/employees`. */
 export const EmployeesRoutes: FastifyPluginAsync = async (fastify) => {
   const employees = () => fastify.container.employees;
-  const read = composeGuards(requireAuth, requirePermissions(employeesPermissions.read));
-  const write = composeGuards(requireAuth, requirePermissions(employeesPermissions.write));
+  const read = composeGuards(
+    requireAuth,
+    requirePermissions(
+      employeesPermissions.read,
+      employeesPermissions.write,
+      'hr.employees.view',
+      'hr.employees.create',
+      'hr.employees.update',
+      'hr.employees',
+      'hr.manage',
+    ),
+  );
+  const write = composeGuards(
+    requireAuth,
+    requirePermissions(
+      employeesPermissions.write,
+      'hr.employees.create',
+      'hr.employees.update',
+      'hr.manage',
+    ),
+  );
   const id = (request: FastifyRequest) => requestParams<EmployeesIdParams>(request).id;
   const pathId = (request: FastifyRequest, key: string) => requestParams<Record<string, string>>(request)[key];
   const inTenant = (request: FastifyRequest, operation: () => Promise<unknown> | unknown) =>

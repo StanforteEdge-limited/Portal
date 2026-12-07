@@ -59,9 +59,7 @@ import {
   ArrowRight,
   Globe,
   SlidersHorizontal,
-  Sparkles,
   Command,
-  Bot,
   Zap,
 } from "lucide-react";
 
@@ -96,12 +94,23 @@ export function useWorkspace(): WorkspaceContextValue {
     : null;
 
   const isAdmin = useMemo(() => {
+    const perms = user?.permissions || [];
     return (
       userRoles.some((r) =>
         ["admin", "administrator", "super_admin", "hr_admin", "finance_admin", "owner"].includes(r)
       ) ||
-      (user?.permissions || []).includes("*") ||
-      (user?.permissions || []).some((p) => p.endsWith(".manage"))
+      perms.includes("*") ||
+      perms.some(
+        (p) =>
+          p.endsWith(".manage") ||
+          p.startsWith("users.") ||
+          p.startsWith("roles.") ||
+          p.startsWith("finance.") ||
+          p.startsWith("hr.") ||
+          p.startsWith("payroll.") ||
+          p === "requests.approve" ||
+          p === "leave.approve"
+      )
     );
   }, [userRoles, user?.permissions]);
 
@@ -260,9 +269,10 @@ export const WORKSPACE_NAV_GROUPS: NavGroupDef[] = [
       {
         label: "Employees",
         icon: UserCheck,
-        path: "/admin/users",
-        aliases: ["Staff", "Directory", "HR", "Workforce"],
-        description: "Centralized personnel directory, onboarding, and staff profiles",
+        path: "/hr/employees",
+        permissions: ["hr.manage", "hr.employees", "hr.employees.view", "hr.employees.create", "hr.employees.update", "employees.view", "employees.manage"],
+        aliases: ["Staff", "Employee Directory", "HR", "Workforce", "Employee Management"],
+        description: "HR employee records, job profiles, onboarding, and workforce lifecycle",
       },
       {
         label: "Staff Attendance",
@@ -324,6 +334,14 @@ export const WORKSPACE_NAV_GROUPS: NavGroupDef[] = [
   {
     title: "Governance",
     items: [
+      {
+        label: "User Accounts",
+        icon: UserIcon,
+        path: "/admin/users",
+        permissions: ["users.view", "users.create", "users.update", "users.invite", "users.manage"],
+        aliases: ["Users", "User Management", "IT Provisioning", "Accounts", "Identity"],
+        description: "IT account provisioning, work emails, login invites, and access status",
+      },
       {
         label: "Roles",
         icon: Shield,
@@ -449,9 +467,16 @@ export const APP_LAUNCHER_CATALOG: AppLauncherCategory[] = [
     category: "HR & Workforce",
     apps: [
       {
-        name: "Employees",
-        description: "Directory, onboarding & staff profiles",
+        name: "Employees (HR)",
+        description: "HR profiles, job details & onboarding",
         icon: Users,
+        path: "/hr/employees",
+        color: "bg-neutral-100 text-neutral-700",
+      },
+      {
+        name: "User Accounts (IT)",
+        description: "Email provisioning, invites & access",
+        icon: UserIcon,
         path: "/admin/users",
         color: "bg-neutral-100 text-neutral-700",
       },
@@ -874,7 +899,8 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
       ...baseEntities,
       { id: "nav-app", type: "Workflow", title: "Approval queue", subtitle: "Pending requisitions awaiting review", path: "/requests/approvals", icon: CheckSquare, tag: "Approvals" },
       { id: "nav-ana", type: "Admin", title: "Organization analytics", subtitle: "Request pipeline and unit breakdown", path: "/analytics", icon: PieChart, tag: "Analytics" },
-      { id: "nav-usr", type: "Admin", title: "Users & staff directory", subtitle: "Manage accounts, invitations, and status", path: "/admin/users", icon: UserCheck, tag: "Admin" },
+      { id: "nav-emp", type: "HR", title: "Employee management (HR)", subtitle: "HR profiles, job details, and employee onboarding", path: "/hr/employees", icon: UserCheck, tag: "HR" },
+      { id: "nav-usr", type: "Admin", title: "User accounts (IT)", subtitle: "Provision work emails, invitations, and account access", path: "/admin/users", icon: UserIcon, tag: "IT & Identity" },
       { id: "nav-pv", type: "Finance", title: "Payment vouchers", subtitle: "Disbursement vouchers and retirements", path: "/finance/payment-vouchers", icon: Receipt, tag: "Finance" },
       { id: "nav-pra", type: "Payroll", title: "Payroll authorization", subtitle: "Review and authorize monthly payroll runs", path: "/admin/payroll/authorization", icon: CreditCard, tag: "Payroll" },
     ].filter(
@@ -1299,7 +1325,7 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
                     }`}
                   >
                     <UserIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
-                    <span>Personal</span>
+                    <span>Staff</span>
                   </button>
                   <button
                     type="button"
@@ -1319,15 +1345,15 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
                   onClick={() =>
                     switchWorkspaceMode(workspaceMode === "admin" ? "employee" : "admin")
                   }
-                  className="flex md:hidden items-center justify-center gap-1.5 px-2 h-8 rounded-lg border border-neutral-900/[0.08] bg-white text-neutral-700 hover:bg-neutral-100 transition-colors duration-150 shrink-0"
+                  className="flex md:hidden items-center justify-center gap-1.5 px-2.5 h-8 rounded-lg border border-neutral-900/[0.08] bg-white text-neutral-700 hover:bg-neutral-100 transition-colors duration-150 shrink-0"
                   aria-label={
                     workspaceMode === "admin"
-                      ? "Switch to Personal workspace"
+                      ? "Switch to Staff workspace"
                       : "Switch to Admin console"
                   }
                   title={
                     workspaceMode === "admin"
-                      ? "Switch to Personal workspace"
+                      ? "Switch to Staff workspace"
                       : "Switch to Admin console"
                   }
                 >
@@ -1337,7 +1363,7 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
                     <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />
                   )}
                   <span className="hidden min-[360px]:inline text-xs font-medium">
-                    {workspaceMode === "admin" ? "Personal" : "Admin"}
+                    {workspaceMode === "admin" ? "Staff" : "Admin"}
                   </span>
                 </button>
               </>
@@ -2129,7 +2155,7 @@ export function PortalLayout({ children, activeNav }: PortalLayoutProps) {
               <div className="p-5 border-b border-neutral-100 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-2xl bg-orange-50 text-[#C2410C] flex items-center justify-center font-medium">
-                    <Sparkles className="h-5 w-5" />
+                    <MessageSquare className="h-5 w-5" />
                   </div>
                   <div>
                     <h3 className="font-medium text-sm text-neutral-900 flex items-center gap-1.5">

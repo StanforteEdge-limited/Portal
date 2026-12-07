@@ -344,11 +344,33 @@ export default function App() {
           <Route element={<PermissionRoute requiredPermissions={["hr.view"]} any />}>
             <Route path="/hr" element={<HrDashboardPage />} />
 
-            <Route element={<PermissionRoute requiredPermissions={["hr.manage", "hr.employees"]} any />}>
+            <Route
+              element={
+                <PermissionRoute
+                  requiredPermissions={[
+                    "hr.manage",
+                    "hr.employees",
+                    "hr.employees.view",
+                    "hr.employees.create",
+                    "hr.employees.update",
+                    "employees.view",
+                    "employees.manage",
+                  ]}
+                  any
+                />
+              }
+            >
               <Route path="/hr/employees" element={<HrEmployeesPage />} />
               <Route path="/hr/employees/:id" element={<HrEmployeeDetailPage />} />
               <Route path="/hr/employees/:id/edit" element={<HrEmployeeEditPage />} />
-              <Route element={<PermissionRoute requiredPermissions={["hr.manage"]} />}>
+              <Route
+                element={
+                  <PermissionRoute
+                    requiredPermissions={["hr.manage", "hr.employees.create", "employees.manage"]}
+                    any
+                  />
+                }
+              >
                 <Route path="/hr/employees/new" element={<HrEmployeeCreatePage />} />
               </Route>
             </Route>
@@ -421,8 +443,32 @@ export default function App() {
           <Route path="/policies" element={<PoliciesListPage />} />
         </Route>
         <Route element={<ModuleRoute moduleKey="admin" />}>
-          <Route element={<PermissionRoute requiredPermissions={["admin.view"]} any />}>
-            <Route element={<PermissionRoute requiredPermissions={["users.view", "users.manage"]} any />}>
+          <Route
+            element={
+              <PermissionRoute
+                requiredPermissions={[
+                  "admin.view",
+                  "users.view",
+                  "users.create",
+                  "users.update",
+                  "users.invite",
+                  "users.manage",
+                  "roles.view",
+                  "roles.assign",
+                  "roles.manage",
+                  "finance.view",
+                  "finance.manage",
+                  "hr.employees.view",
+                  "hr.employees.create",
+                  "requests.approve",
+                  "leave.approve",
+                  "settings.manage",
+                ]}
+                any
+              />
+            }
+          >
+            <Route element={<PermissionRoute requiredPermissions={["users.view", "users.create", "users.update", "users.invite", "users.manage"]} any />}>
               <Route path="/admin/users" element={<AdminUsersPage />} />
               <Route path="/admin/users/bulk" element={<AdminUserBulkPage />} />
               <Route path="/admin/users/:id" element={<AdminUserDetailPage />} />

@@ -12,7 +12,11 @@ import {
   createCategory,
   updateCategory,
   deleteCategory,
+  createRequestGroup,
+  updateRequestGroup,
+  deleteRequestGroup,
   type RequestCategoryOption,
+  type RequestGroupOption,
 } from "@/pages/requests/requests-api";
 import {
   listManagedTaxonomies,
@@ -20,6 +24,7 @@ import {
   type ManagedTaxonomy,
 } from "@/pages/requests/taxonomy-api";
 import TaxonomySlideOver from "@/pages/admin/taxonomies/TaxonomySlideOver";
+import OrganizationTemplatesTab from "@/pages/admin/settings/OrganizationTemplatesTab";
 import {
   Settings,
   Sliders,
@@ -71,13 +76,16 @@ const BRAND_COLOR_PRESETS = [
   { label: "Slate", hex: "#334155" },
 ];
 
-type ActiveTab = "types" | "categories" | "general" | "localization" | "security" | "taxonomy";
+type ActiveTab = "types" | "groups" | "categories" | "taxonomy" | "templates" | "general" | "localization" | "security";
 
 export default function AdminSettingsPage() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<ActiveTab>("types");
   const [types, setTypes] = useState<RequestType[]>([]);
-  const [groups, setGroups] = useState<{ id: string; name: string }[]>([]);
+  const [groups, setGroups] = useState<RequestGroupOption[]>([]);
+  const [editingGroup, setEditingGroup] = useState<RequestGroupOption | null | boolean>(false);
+  const [groupForm, setGroupForm] = useState({ name: "", code: "", description: "" });
+  const [groupSaving, setGroupSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Modals & SlideOvers
@@ -135,7 +143,7 @@ export default function AdminSettingsPage() {
       const safeTypes = Array.isArray(res) ? res : ((res as any)?.items ?? (res as any)?.data?.items ?? []);
       const safeGroups = Array.isArray(groupsRes) ? groupsRes : ((groupsRes as any)?.items ?? (groupsRes as any)?.data?.items ?? []);
       setTypes(safeTypes);
-      setGroups(safeGroups as { id: string; name: string }[]);
+      setGroups(safeGroups as RequestGroupOption[]);
     } catch {
       notify("Failed to load request types.", "error");
     } finally {
@@ -247,7 +255,7 @@ export default function AdminSettingsPage() {
   useEffect(() => {
     if (activeTab === "categories") void loadCategories();
     if (activeTab === "taxonomy") void loadTaxonomies();
-    if (activeTab === "general") void loadTenant();
+    if (activeTab === "general" || activeTab === "templates") void loadTenant();
     if (activeTab === "security") void loadSecurity();
   }, [activeTab, categoryFilter]);
 
@@ -369,10 +377,57 @@ export default function AdminSettingsPage() {
     notify("Reset to Nigerian standards (Africa/Lagos, 12-hour AM/PM).", "success");
   }
 
+  async function handleSaveGroup() {
+    const name = groupForm.name.trim();
+    const code = groupForm.code.trim().toUpperCase();
+    if (!name || !code) {
+      notify("Module name and code are required.", "error");
+      return;
+    }
+    try {
+      setGroupSaving(true);
+      if (editingGroup && typeof editingGroup === "object") {
+        await updateRequestGroup(editingGroup.id, {
+          name,
+          code,
+          description: groupForm.description.trim() || undefined,
+        });
+        notify("Module / group updated.");
+      } else {
+        await createRequestGroup({
+          name,
+          code,
+          description: groupForm.description.trim() || undefined,
+        });
+        notify("Module / group created.");
+      }
+      setEditingGroup(false);
+      setGroupForm({ name: "", code: "", description: "" });
+      await load();
+    } catch (err: any) {
+      notify(err?.message || "Failed to save module / group.", "error");
+    } finally {
+      setGroupSaving(false);
+    }
+  }
+
+  async function handleDeleteGroup(group: RequestGroupOption) {
+    if (!confirm(`Delete module "${group.name}"? Categories under it may be affected.`)) return;
+    try {
+      await deleteRequestGroup(group.id);
+      notify(`Module "${group.name}" deleted.`);
+      await load();
+    } catch (err: any) {
+      notify(err?.message || "Failed to delete module / group.", "error");
+    }
+  }
+
   const tabs = [
     { id: "types" as const, label: "Request Types", icon: Sliders },
+    { id: "groups" as const, label: "Modules / Groups", icon: Layers },
     { id: "categories" as const, label: "Categories", icon: FolderTree },
     { id: "taxonomy" as const, label: "Taxonomies", icon: Tags },
+    { id: "templates" as const, label: "Seed Templates", icon: Layers },
     { id: "general" as const, label: "Workspace Profile", icon: Building },
     { id: "localization" as const, label: "Timezone & Regional", icon: Globe },
     { id: "security" as const, label: "Security & Access", icon: ShieldCheck },
@@ -394,6 +449,19 @@ export default function AdminSettingsPage() {
                 >
                   <Plus className="h-4 w-4" strokeWidth={1.5} />
                   <span>Add request type</span>
+                </button>
+              )}
+              {activeTab === "groups" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingGroup(true);
+                    setGroupForm({ name: "", code: "", description: "" });
+                  }}
+                  className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-medium transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff6900]/30"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Add module / group</span>
                 </button>
               )}
               {activeTab === "categories" && (
@@ -568,6 +636,138 @@ export default function AdminSettingsPage() {
           </div>
         )}
 
+        {/* Tab: Modules / Request Groups */}
+        {activeTab === "groups" && (
+          <div className="space-y-4">
+            {editingGroup !== false ? (
+              <div className="bg-white rounded-2xl border border-neutral-900/[0.08] shadow-xs p-6 space-y-5">
+                <h3 className="text-base font-medium text-neutral-900 font-headline">
+                  {typeof editingGroup === "object" && editingGroup ? "Edit module / group" : "New module / group"}
+                </h3>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 mb-1.5">Module / group name</label>
+                    <input
+                      type="text"
+                      value={groupForm.name}
+                      onChange={(e) => setGroupForm((p) => ({ ...p, name: e.target.value }))}
+                      placeholder="e.g. Finance & Procurement"
+                      className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-900/[0.12] text-sm text-neutral-900 outline-none focus:border-[#C2410C] focus:ring-2 focus:ring-[#C2410C]/15"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-700 mb-1.5">Code (max 20 chars)</label>
+                    <input
+                      type="text"
+                      maxLength={20}
+                      value={groupForm.code}
+                      onChange={(e) => setGroupForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                      placeholder="e.g. FIN_PROC"
+                      className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-900/[0.12] text-sm font-mono text-neutral-900 outline-none focus:border-[#C2410C] focus:ring-2 focus:ring-[#C2410C]/15"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-medium text-neutral-700 mb-1.5">Description</label>
+                    <input
+                      type="text"
+                      value={groupForm.description}
+                      onChange={(e) => setGroupForm((p) => ({ ...p, description: e.target.value }))}
+                      placeholder="Optional description of what categories belong under this module"
+                      className="w-full h-9 px-3 rounded-lg bg-white border border-neutral-900/[0.12] text-sm text-neutral-900 outline-none focus:border-[#C2410C] focus:ring-2 focus:ring-[#C2410C]/15"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveGroup()}
+                    disabled={groupSaving}
+                    className="h-9 px-4 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-sm font-medium transition-colors duration-150 active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {groupSaving ? "Saving..." : typeof editingGroup === "object" && editingGroup ? "Update module" : "Create module"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingGroup(false);
+                      setGroupForm({ name: "", code: "", description: "" });
+                    }}
+                    className="h-9 px-4 rounded-lg border border-neutral-900/[0.10] bg-white hover:bg-neutral-50 text-neutral-700 text-sm font-medium transition-colors duration-150"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-neutral-900/[0.08] shadow-xs overflow-hidden">
+                <div className="px-5 py-4 border-b border-neutral-900/[0.08] flex items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-base font-medium text-neutral-900 font-headline">Request modules & groups</h2>
+                    <p className="text-xs text-neutral-500 mt-0.5">
+                      Top-level modules that organize your request categories (e.g. Finance, HR, Programs, Operations)
+                    </p>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-neutral-900/[0.08] bg-neutral-50/50 text-xs font-medium text-neutral-500">
+                        <th className="py-3 px-5">Module Name</th>
+                        <th className="py-3 px-4">Code</th>
+                        <th className="py-3 px-4">Description</th>
+                        <th className="py-3 px-5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-900/[0.06] text-sm">
+                      {groups.map((grp) => (
+                        <tr key={grp.id} className="hover:bg-neutral-50/70 transition-colors">
+                          <td className="py-3.5 px-5 font-medium text-neutral-900">{grp.name}</td>
+                          <td className="py-3.5 px-4 font-mono text-xs text-neutral-600">{grp.code}</td>
+                          <td className="py-3.5 px-4 text-xs text-neutral-500">{grp.description || "—"}</td>
+                          <td className="py-3.5 px-5 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingGroup(grp);
+                                  setGroupForm({
+                                    name: grp.name || "",
+                                    code: grp.code || "",
+                                    description: grp.description || "",
+                                  });
+                                }}
+                                className="p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors"
+                                title="Edit module"
+                              >
+                                <Pencil className="h-4 w-4" strokeWidth={1.5} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteGroup(grp)}
+                                className="p-1.5 rounded-lg text-neutral-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                title="Delete module"
+                              >
+                                <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                      {groups.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="py-10 text-center text-sm text-neutral-500">
+                            No modules / groups created yet. Click <strong>Add module / group</strong> or apply a starter pack in <strong>Seed Templates</strong>.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Tab 2: Categories */}
         {activeTab === "categories" && (
           <div className="space-y-4">
@@ -579,7 +779,20 @@ export default function AdminSettingsPage() {
                 <div className="grid gap-4 md:grid-cols-2">
                   {typeof editingCategory !== "object" && (
                     <div>
-                      <label className="block text-xs font-medium text-neutral-700 mb-1.5">Module or group</label>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-medium text-neutral-700">Module or group</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab("groups");
+                            setEditingGroup(true);
+                            setGroupForm({ name: "", code: "", description: "" });
+                          }}
+                          className="text-xs font-medium text-[#C2410C] hover:underline"
+                        >
+                          + Create module / group
+                        </button>
+                      </div>
                       <SelectBox
                         value={categoryForm.group_id}
                         onChange={(e) => setCategoryForm((p) => ({ ...p, group_id: e.target.value }))}
@@ -806,6 +1019,25 @@ export default function AdminSettingsPage() {
               </table>
             </div>
           </div>
+        )}
+
+        {/* Tab: Organization Seed Templates */}
+        {activeTab === "templates" && (
+          <OrganizationTemplatesTab
+            appliedTemplates={
+              Array.isArray(tenant?.metadata?.applied_templates)
+                ? tenant.metadata.applied_templates
+                : []
+            }
+            onSeeded={(message) => {
+              notify(message, "success");
+              void load();
+              void loadCategories();
+              void loadTaxonomies();
+              void loadTenant();
+            }}
+            onError={(message) => notify(message, "error")}
+          />
         )}
 
         {/* Tab 4: Workspace Profile */}

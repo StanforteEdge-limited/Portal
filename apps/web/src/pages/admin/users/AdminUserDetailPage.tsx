@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import { PortalLayout } from "@/components/layout/PortalLayout";
 import { useAuth } from "@/shared/context/AuthProvider";
-import { adminUsersApi, resourceApi, useCachedQuery } from "@/shared/lib/core";
+import { adminUsersApi, resourceApi, useCachedQuery, httpRequest } from "@/shared/lib/core";
+import DirectPermissionsPicker, { type PermissionItem } from "./DirectPermissionsPicker";
 import { getWorkspaceProfile } from "@/shared/api/workspace-api";
 import { useToast, PageHeader } from "@/shared";
 import type { AdminUserRole, RoleOption } from "@stanforte/shared";
@@ -58,6 +59,11 @@ export default function AdminUserDetailPage() {
   const [roleOptions, setRoleOptions] = useState<RoleOption[]>([]);
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [roleSaving, setRoleSaving] = useState(false);
+  const [allPermissions, setAllPermissions] = useState<PermissionItem[]>([]);
+  const [directPermissions, setDirectPermissions] = useState<string[]>([]);
+  const [roleInheritedPermissions, setRoleInheritedPermissions] = useState<string[]>([]);
+  const [permsLoading, setPermsLoading] = useState(false);
+  const [permsSaving, setPermsSaving] = useState(false);
   const [inviteSending, setInviteSending] = useState(false);
   const [statusSaving, setStatusSaving] = useState(false);
 
@@ -74,11 +80,84 @@ export default function AdminUserDetailPage() {
     Promise.all([
       adminUsersApi.listRoleOptions().catch(() => []),
       resourceApi.listOrganizations().catch(() => []),
-    ]).then(([roleData, orgData]) => {
+      httpRequest<any>("/admin/rbac/permissions").catch(() => null),
+    ]).then(([roleData, orgData, permRes]) => {
       setRoleOptions(roleData);
       setOrganizations(orgData);
+      const permItems: PermissionItem[] = Array.isArray(permRes?.data?.items)
+        ? permRes.data.items
+        : Array.isArray(permRes?.items)
+          ? permRes.items
+          : [];
+      setAllPermissions(permItems);
     });
   }, []);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    (async () => {
+      try {
+        setPermsLoading(true);
+        const res = await httpRequest<any>(`/admin/rbac/users/${id}/permissions`);
+        const payload = res?.data ?? res;
+        if (!active) return;
+        setDirectPermissions(
+          Array.isArray(payload?.direct_permissions)
+            ? payload.direct_permissions.map((p: any) => String(p.slug))
+            : [],
+        );
+        setRoleInheritedPermissions(
+          Array.isArray(payload?.role_permissions)
+            ? payload.role_permissions.map((p: any) => String(p.slug))
+            : [],
+        );
+      } catch {
+        // Ignore if caller doesn't have RBAC inspect access
+      } finally {
+        if (active) setPermsLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [id, rolesData]);
+
+  function toggleDirectPermission(slug: string) {
+    setDirectPermissions((prev) =>
+      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug],
+    );
+  }
+
+  async function handleSaveDirectPermissions() {
+    if (!id) return;
+    try {
+      setPermsSaving(true);
+      const res = await httpRequest<any>(`/admin/rbac/users/${id}/permissions`, {
+        method: "POST",
+        body: { permission_slugs: directPermissions },
+      });
+      const payload = res?.data ?? res;
+      setDirectPermissions(
+        Array.isArray(payload?.direct_permissions)
+          ? payload.direct_permissions.map((p: any) => String(p.slug))
+          : directPermissions,
+      );
+      showToast({
+        tone: "success",
+        title: "Permissions updated",
+        message: "Direct granular permissions have been saved for this employee.",
+      });
+    } catch (err) {
+      showToast({
+        tone: "danger",
+        title: "Permission update failed",
+        message: err instanceof Error ? err.message : "Unable to save direct permissions.",
+      });
+    } finally {
+      setPermsSaving(false);
+    }
+  }
 
   useEffect(() => {
     if (adminUser) {
@@ -179,7 +258,7 @@ export default function AdminUserDetailPage() {
   }
 
   return (
-    <PortalLayout activeNav="Employees">
+    <PortalLayout activeNav="User Accounts">
       <div className="space-y-6 max-w-[1440px] mx-auto pb-12 w-full min-w-0">
         <PageHeader
           title={displayName}
@@ -420,6 +499,42 @@ export default function AdminUserDetailPage() {
                     </div>
                   </>
                 )}
+              </div>
+
+              {/* Direct Granular Permissions Card */}
+              <div className="rounded-2xl border border-neutral-900/[0.08] bg-white p-6 shadow-xs space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-base font-medium text-neutral-900 font-headline">
+                      Direct granular permissions
+                    </h3>
+                    <p className="text-xs text-neutral-500 mt-0.5">
+                      Grant specific actions (e.g. <span className="font-mono">users.create</span> without full <span className="font-mono">users.manage</span>) directly to this employee.
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono text-neutral-500 tabular-nums shrink-0">
+                    {directPermissions.length} direct
+                  </span>
+                </div>
+
+                <DirectPermissionsPicker
+                  permissions={allPermissions}
+                  selectedSlugs={directPermissions}
+                  inheritedSlugs={roleInheritedPermissions}
+                  onToggle={toggleDirectPermission}
+                  loading={permsLoading}
+                />
+
+                <div className="pt-2 flex justify-start">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveDirectPermissions()}
+                    disabled={permsSaving}
+                    className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-sm font-medium text-white transition-colors duration-150 active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {permsSaving ? "Saving..." : "Save direct permissions"}
+                  </button>
+                </div>
               </div>
             </div>
 

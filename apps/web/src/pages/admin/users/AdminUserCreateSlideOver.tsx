@@ -7,10 +7,11 @@ import {
   SlideOverContent,
   SlideOverFooter,
 } from "@/shared/components/ui/SlideOver";
-import { adminUsersApi, resourceApi } from "@/shared/lib/core";
+import { adminUsersApi, resourceApi, httpRequest } from "@/shared/lib/core";
+import DirectPermissionsPicker, { type PermissionItem } from "./DirectPermissionsPicker";
 import type { RoleOption } from "@stanforte/shared";
 import type { OrganizationItem } from "@/shared";
-import { User, Building2, Shield, Mail, Check, X } from "lucide-react";
+import { User, Building2, Shield, Mail, Check, X, Key } from "lucide-react";
 
 type Props = {
   onClose: () => void;
@@ -25,6 +26,9 @@ export default function AdminUserCreateSlideOver({ onClose, onCreated }: Props) 
   const [lastName, setLastName] = useState("");
   const [type, setType] = useState("staff");
   const [selectedRoles, setSelectedRoles] = useState<string[]>(["staff"]);
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
+  const [allPermissions, setAllPermissions] = useState<PermissionItem[]>([]);
+  const [showDirectPerms, setShowDirectPerms] = useState(false);
   const [organizationId, setOrganizationId] = useState("");
   const [sendInvite, setSendInvite] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -36,9 +40,16 @@ export default function AdminUserCreateSlideOver({ onClose, onCreated }: Props) 
     Promise.all([
       adminUsersApi.listRoleOptions().catch(() => []),
       resourceApi.listOrganizations().catch(() => []),
-    ]).then(([roleData, orgData]) => {
+      httpRequest<any>("/admin/rbac/permissions").catch(() => null),
+    ]).then(([roleData, orgData, permRes]) => {
       setRoles(roleData);
       setOrganizations(orgData);
+      const permItems: PermissionItem[] = Array.isArray(permRes?.data?.items)
+        ? permRes.data.items
+        : Array.isArray(permRes?.items)
+          ? permRes.items
+          : [];
+      setAllPermissions(permItems);
       if (orgData.length > 0 && !organizationId) {
         setOrganizationId(String(orgData[0].id));
       }
@@ -47,6 +58,12 @@ export default function AdminUserCreateSlideOver({ onClose, onCreated }: Props) 
 
   function toggleRole(slug: string) {
     setSelectedRoles((prev) =>
+      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug],
+    );
+  }
+
+  function togglePermission(slug: string) {
+    setSelectedPermissions((prev) =>
       prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug],
     );
   }
@@ -74,6 +91,12 @@ export default function AdminUserCreateSlideOver({ onClose, onCreated }: Props) 
       if (selectedRoles.length > 0) {
         await adminUsersApi.setUserRoles(user.id, selectedRoles);
       }
+      if (selectedPermissions.length > 0) {
+        await httpRequest(`/admin/rbac/users/${user.id}/permissions`, {
+          method: "POST",
+          body: { permission_slugs: selectedPermissions },
+        });
+      }
       if (sendInvite) {
         await adminUsersApi.sendUserInvite(user.id);
       }
@@ -94,8 +117,8 @@ export default function AdminUserCreateSlideOver({ onClose, onCreated }: Props) 
   return (
     <SlideOver isOpen onClose={onClose} size="lg">
       <SlideOverHeader
-        title="Onboard Staff & User"
-        subtitle="Provision employee identity, assign primary corporate entity, and set initial access roles."
+        title="Provision User Account"
+        subtitle="IT identity provisioning: create work email, send activation invite, and assign roles or granular access. HR can then complete the employee profile."
         onClose={onClose}
       />
 
@@ -223,6 +246,39 @@ export default function AdminUserCreateSlideOver({ onClose, onCreated }: Props) 
                 </label>
               ))}
             </div>
+          </div>
+
+          {/* Section 3b: Direct Granular Permissions */}
+          <div className="space-y-3 pt-2">
+            <div className="flex items-center justify-between pb-2 border-b border-neutral-100">
+              <div className="flex items-center gap-2 text-xs font-medium text-neutral-900">
+                <Key className="h-4 w-4 text-[#C2410C]" />
+                <span>Direct Granular Permissions</span>
+                {selectedPermissions.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-orange-50 text-[#C2410C] text-[11px] font-semibold">
+                    {selectedPermissions.length} selected
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDirectPerms((v) => !v)}
+                className="text-xs font-medium text-[#C2410C] hover:underline"
+              >
+                {showDirectPerms ? "Hide permissions" : "Grant specific access"}
+              </button>
+            </div>
+            <p className="text-xs text-neutral-500">
+              Optionally grant individual actions (e.g. <span className="font-mono">users.create</span> or <span className="font-mono">finance.view</span>) without assigning a full admin role.
+            </p>
+            {showDirectPerms && (
+              <DirectPermissionsPicker
+                permissions={allPermissions}
+                selectedSlugs={selectedPermissions}
+                onToggle={togglePermission}
+                compact
+              />
+            )}
           </div>
 
           {/* Section 4: Invite & Activation */}

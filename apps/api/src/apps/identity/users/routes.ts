@@ -47,7 +47,19 @@ export const UsersRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get(
     '/users',
     {
-      preHandler: [requireAuth, requirePermissions('users.manage')],
+      preHandler: [
+        requireAuth,
+        requirePermissions(
+          'users.view',
+          'users.create',
+          'users.update',
+          'users.manage',
+          'hr.employees.view',
+          'hr.employees.create',
+          'hr.manage',
+          'employees.manage',
+        ),
+      ],
       schema: { querystring: UsersListQuerySchema },
     },
     async (request) => users().listUsers(requestQuery<UsersListQuery>(request), currentTenant(request)),
@@ -55,14 +67,14 @@ export const UsersRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.post(
     '/users',
-    { preHandler: [requireAuth, requirePermissions('users.manage')], schema: { body: CreateUserSchema } },
+    { preHandler: [requireAuth, requirePermissions('users.create', 'users.manage')], schema: { body: CreateUserSchema } },
     async (request) => users().createUser(requestBody<CreateUser>(request), currentTenant(request)),
   );
 
   fastify.get(
     '/users/:id',
     {
-      preHandler: [requireAuth, requirePermissions('users.manage')],
+      preHandler: [requireAuth, requirePermissions('users.view', 'users.update', 'users.manage')],
       schema: { params: UserIdParamsSchema },
     },
     async (request) => users().getUserById(requestParams<UserIdParams>(request).id, currentTenant(request)),
@@ -71,7 +83,7 @@ export const UsersRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.patch(
     '/users/:id',
     {
-      preHandler: [requireAuth, requirePermissions('users.manage')],
+      preHandler: [requireAuth, requirePermissions('users.update', 'users.manage')],
       schema: { params: UserIdParamsSchema, body: UpdateUserSchema },
     },
     async (request) =>
@@ -85,7 +97,7 @@ export const UsersRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get(
     '/users/:id/roles',
     {
-      preHandler: [requireAuth, requirePermissions('roles.manage')],
+      preHandler: [requireAuth, requirePermissions('roles.assign', 'roles.manage', 'users.manage')],
       schema: { params: UserIdParamsSchema },
     },
     async (request) => users().getUserRoles(requestParams<UserIdParams>(request).id, currentTenant(request)),
@@ -94,7 +106,7 @@ export const UsersRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/users/:id/roles',
     {
-      preHandler: [requireAuth, requirePermissions('roles.manage')],
+      preHandler: [requireAuth, requirePermissions('roles.assign', 'roles.manage', 'users.manage')],
       schema: { params: UserIdParamsSchema, body: AssignUserRolesSchema },
     },
     async (request) =>
@@ -108,7 +120,7 @@ export const UsersRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/users/:id/invite',
     {
-      preHandler: [requireAuth, requirePermissions('users.manage')],
+      preHandler: [requireAuth, requirePermissions('users.invite', 'users.create', 'users.manage')],
       schema: { params: UserIdParamsSchema, body: InviteUserSchema },
     },
     async (request) =>
@@ -122,7 +134,7 @@ export const UsersRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     '/users/:id/reset-link',
     {
-      preHandler: [requireAuth, requirePermissions('users.manage')],
+      preHandler: [requireAuth, requirePermissions('users.invite', 'users.create', 'users.manage')],
       schema: { params: UserIdParamsSchema, body: InviteUserSchema },
     },
     async (request) =>

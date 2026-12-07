@@ -32,7 +32,7 @@ import { organization as organizationTable, profileOrganization as profileOrgani
 import { tenant as tenantTable, tenantMembership as tenantMembershipTable, tenantOrganization as tenantOrganizationTable } from '$apps/tenancy/model';
 import { token as tokenTable } from '$apps/identity/auth/model';
 import { onboardingProgress as onboardingProgressTable } from '$apps/hr/onboarding/model';
-import { role as roleTable, permission as permissionTable, rolePermission as rolePermissionTable, userRole as userRoleTable } from '$apps/identity/rbac/model';
+import { role as roleTable, permission as permissionTable, rolePermission as rolePermissionTable, userRole as userRoleTable, userPermission as userPermissionTable } from '$apps/identity/rbac/model';
 import type { ServiceResponse } from '$core/routes';
 import { BadRequestException, NotFoundException, UnauthorizedException } from '$core/errors';
 
@@ -954,12 +954,12 @@ export class AuthService {
     // Resolve roles by slug within the current tenant only (including the
     // global template, tenant_id IS NULL). Without this, a slug owned by
     // another tenant could grant its permissions to this request.
-    const roleIds = await this.db.client
-      .select({ id: roleTable.id })
-      .from(roleTable)
-      .where(and(inArray(roleTable.slug, roleSlugs), tenantId ? or(eq(roleTable.tenantId, tenantId), isNull(roleTable.tenantId)) : undefined));
-
-    if (roleIds.length === 0) return [];
+    const roleIds = roleSlugs.length
+      ? await this.db.client
+          .select({ id: roleTable.id })
+          .from(roleTable)
+          .where(and(inArray(roleTable.slug, roleSlugs), tenantId ? or(eq(roleTable.tenantId, tenantId), isNull(roleTable.tenantId)) : undefined))
+      : [];
 
     const idList = roleIds.map((r) => r.id);
     const perms = idList.length
@@ -970,7 +970,24 @@ export class AuthService {
           .where(and(inArray(rolePermissionTable.roleId, idList), tenantId ? or(eq(rolePermissionTable.tenantId, tenantId), isNull(rolePermissionTable.tenantId)) : undefined))
       : ([] as any[]);
 
-    const slugs = perms.map((p) => p.permission?.slug ?? '');
+    // Also include direct per-user permissions granted in sta_user_permissions
+    let directPerms: Array<{ slug: string | null }> = [];
+    if (tenantId) {
+      try {
+        directPerms = await this.db.client
+          .select({ slug: permissionTable.slug })
+          .from(userPermissionTable)
+          .leftJoin(permissionTable, eq(userPermissionTable.permissionId, permissionTable.id))
+          .where(and(eq(userPermissionTable.profileId, profileId), eq(userPermissionTable.tenantId, tenantId)));
+      } catch {
+        // Table may not exist yet before first RBAC sync; ignore safely.
+      }
+    }
+
+    const slugs = [
+      ...perms.map((p) => p.permission?.slug ?? ''),
+      ...directPerms.map((p) => p.slug ?? ''),
+    ].filter(Boolean);
     if (profile && ['staff', 'employee'].includes(String(profile.type || '').toLowerCase())) {
       slugs.push('attendance.clock', 'attendance.view_self');
     }

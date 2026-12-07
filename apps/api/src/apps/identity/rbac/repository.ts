@@ -1,4 +1,4 @@
-import { SQL, and, asc, count, eq, ilike, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { SQL, and, asc, count, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { DbService } from '$core/db';
 import { AuthService } from '$apps/identity/auth/repository';
 import { TenantContextService } from '$core/auth/tenant-context.service';
@@ -10,21 +10,86 @@ import type {
   CreatePermission,
   CreateRole,
   SetRolePermissions,
+  SetUserPermissions,
   UpdatePermission,
   UpdateRole,
 } from '@stanforte/contract';
-import { role as roleTable, permission as permissionTable, rolePermission, userRole as userRoleTable } from '$apps/identity/rbac/model';
+import {
+  role as roleTable,
+  permission as permissionTable,
+  rolePermission,
+  userRole as userRoleTable,
+  userPermission as userPermissionTable,
+} from '$apps/identity/rbac/model';
+import { GRANULAR_PERMISSIONS_CATALOG } from './granular-permissions';
 import { profile } from '$apps/identity/users/model';
 import { organization } from '$apps/hr/organizations/model';
 import { tenantMembership } from '$apps/tenancy/model';
 import { BadRequestException, ForbiddenException, NotFoundException } from '$core/errors';
 
 export class RbacService {
+  private static granularInitPromise: Promise<void> | null = null;
+
   constructor(
     private readonly db: DbService,
     private readonly tenantContext: TenantContextService,
     private readonly auth: AuthService,
   ) {}
+
+  private ensureGranularPermissionsAndTable(): Promise<void> {
+    if (!RbacService.granularInitPromise) {
+      RbacService.granularInitPromise = (async () => {
+        await this.db.client.execute(sql`
+          CREATE TABLE IF NOT EXISTS sta_user_permissions (
+            id bigserial PRIMARY KEY,
+            tenant_id bigint NOT NULL REFERENCES sta_tenants(id) ON DELETE CASCADE,
+            profile_id bigint NOT NULL REFERENCES sta_profiles(id) ON DELETE CASCADE,
+            permission_id bigint NOT NULL REFERENCES sta_permissions(id) ON DELETE CASCADE,
+            granted_by bigint REFERENCES sta_profiles(id) ON DELETE SET NULL,
+            created_at timestamp(6) NOT NULL DEFAULT now()
+          )
+        `);
+        await this.db.client.execute(sql`
+          CREATE UNIQUE INDEX IF NOT EXISTS user_permission_tenant_profile_perm_unique
+            ON sta_user_permissions (tenant_id, profile_id, permission_id)
+        `);
+        await this.db.client.execute(sql`
+          CREATE INDEX IF NOT EXISTS "userPermission_index_tenantId_profileId"
+            ON sta_user_permissions (tenant_id, profile_id)
+        `);
+
+        const existingGlobal = await this.db.client
+          .select({ slug: permissionTable.slug })
+          .from(permissionTable)
+          .where(isNull(permissionTable.tenantId));
+        const existingSlugs = new Set(existingGlobal.map((p) => p.slug.trim().toLowerCase()));
+        const now = new Date();
+        const missing = GRANULAR_PERMISSIONS_CATALOG.filter(
+          (spec) => !existingSlugs.has(spec.slug.toLowerCase()),
+        );
+        if (missing.length > 0) {
+          await this.db.client
+            .insert(permissionTable)
+            .values(
+              missing.map((spec) => ({
+                tenantId: null,
+                name: spec.name,
+                slug: spec.slug,
+                module: spec.module,
+                description: spec.description,
+                createdAt: now,
+                updatedAt: now,
+              })),
+            )
+            .onConflictDoNothing();
+        }
+      })().catch((err) => {
+        RbacService.granularInitPromise = null;
+        throw err;
+      });
+    }
+    return RbacService.granularInitPromise;
+  }
 
 private templateScopeCondition(table: typeof roleTable | typeof permissionTable, tid?: bigint): SQL | undefined {
     if (!tid) return undefined;
@@ -32,6 +97,7 @@ private templateScopeCondition(table: typeof roleTable | typeof permissionTable,
   }
 
   async getOverview(includeInactive = false, tenant?: TenantContext) {
+    await this.ensureGranularPermissionsAndTable();
     const tid = tenant?.tenantId ?? this.tenantContext.currentTenantId();
     const roleCond = this.templateScopeCondition(roleTable, tid);
     const permCond = this.templateScopeCondition(permissionTable, tid);
@@ -381,6 +447,7 @@ private templateScopeCondition(table: typeof roleTable | typeof permissionTable,
   }
 
   async listPermissions(filters: { module?: string; search?: string }, tenant?: TenantContext) {
+    await this.ensureGranularPermissionsAndTable();
     const tid = tenant?.tenantId ?? this.tenantContext.currentTenantId();
     const conditions: SQL[] = [];
     const permScope = this.templateScopeCondition(permissionTable, tid);
@@ -879,6 +946,130 @@ private templateScopeCondition(table: typeof roleTable | typeof permissionTable,
     if (found.length !== permissionIds.length) {
       throw new NotFoundException('One or more permissions were not found');
     }
+  }
+
+  async getUserPermissions(profileIdRaw: string, tenant?: TenantContext) {
+    await this.ensureGranularPermissionsAndTable();
+    const tid = tenant?.tenantId ?? this.tenantContext.currentTenantId();
+    if (!tid) throw new BadRequestException('Tenant context is required');
+    const profileId = parseBigIntId(profileIdRaw, 'profile id');
+
+    const [directRows, roleRows] = await Promise.all([
+      this.db.client
+        .select({ perm: permissionTable })
+        .from(userPermissionTable)
+        .leftJoin(permissionTable, eq(userPermissionTable.permissionId, permissionTable.id))
+        .where(and(eq(userPermissionTable.tenantId, tid), eq(userPermissionTable.profileId, profileId))),
+      this.db.client
+        .select({ roleId: userRoleTable.roleId, roleSlug: roleTable.slug })
+        .from(userRoleTable)
+        .leftJoin(roleTable, eq(userRoleTable.roleId, roleTable.id))
+        .where(and(eq(userRoleTable.tenantId, tid), eq(userRoleTable.profileId, profileId))),
+    ]);
+
+    const roleIds = roleRows.map((r) => r.roleId);
+    const rolePermRows = roleIds.length
+      ? await this.db.client
+          .select({ perm: permissionTable })
+          .from(rolePermission)
+          .leftJoin(permissionTable, eq(rolePermission.permissionId, permissionTable.id))
+          .where(and(inArray(rolePermission.roleId, roleIds), or(eq(rolePermission.tenantId, tid), isNull(rolePermission.tenantId))))
+      : ([] as Array<{ perm: typeof permissionTable.$inferSelect | null }>);
+
+    const serialize = (p: typeof permissionTable.$inferSelect | null) =>
+      p
+        ? {
+            id: p.id.toString(),
+            name: p.name,
+            slug: p.slug,
+            module: p.module,
+            description: p.description,
+          }
+        : null;
+
+    const directPermissions = directRows
+      .map((r) => serialize(r.perm))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+    const rolePermissions = rolePermRows
+      .map((r) => serialize(r.perm))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+
+    const effectiveSlugs = Array.from(
+      new Set([
+        ...rolePermissions.map((p) => p.slug),
+        ...directPermissions.map((p) => p.slug),
+      ]),
+    );
+
+    return {
+      profile_id: profileId.toString(),
+      direct_permissions: directPermissions,
+      role_permissions: rolePermissions,
+      effective_permissions: effectiveSlugs,
+    };
+  }
+
+  async setUserPermissions(
+    profileIdRaw: string,
+    dto: SetUserPermissions,
+    tenant?: TenantContext,
+    actorId?: bigint | null,
+  ) {
+    await this.ensureGranularPermissionsAndTable();
+    const tid = tenant?.tenantId ?? this.tenantContext.currentTenantId();
+    if (!tid) throw new BadRequestException('Tenant context is required');
+    const profileId = parseBigIntId(profileIdRaw, 'profile id');
+
+    const [membership] = await this.db.client
+      .select({ id: tenantMembership.id })
+      .from(tenantMembership)
+      .where(and(eq(tenantMembership.tenantId, tid), eq(tenantMembership.profileId, profileId)))
+      .limit(1);
+    if (!membership) throw new NotFoundException('User does not belong to this workspace');
+
+    const permCond = this.templateScopeCondition(permissionTable, tid);
+    const resolvedIds = new Set<bigint>();
+
+    if (Array.isArray(dto.permission_ids) && dto.permission_ids.length > 0) {
+      const parsedIds = this.parseIds(dto.permission_ids, 'permission id');
+      await this.ensurePermissionsExist(parsedIds, tid);
+      for (const pid of parsedIds) resolvedIds.add(pid);
+    }
+
+    if (Array.isArray(dto.permission_slugs) && dto.permission_slugs.length > 0) {
+      const cleanSlugs = Array.from(new Set(dto.permission_slugs.map((s) => s.trim().toLowerCase()).filter(Boolean)));
+      if (cleanSlugs.length > 0) {
+        const rows = await this.db.client
+          .select({ id: permissionTable.id })
+          .from(permissionTable)
+          .where(and(inArray(permissionTable.slug, cleanSlugs), permCond));
+        for (const r of rows) resolvedIds.add(r.id);
+      }
+    }
+
+    await this.db.client.transaction(async (tx) => {
+      await tx
+        .delete(userPermissionTable)
+        .where(and(eq(userPermissionTable.tenantId, tid), eq(userPermissionTable.profileId, profileId)));
+
+      if (resolvedIds.size > 0) {
+        await tx
+          .insert(userPermissionTable)
+          .values(
+            Array.from(resolvedIds).map((permissionId) => ({
+              tenantId: tid,
+              profileId,
+              permissionId,
+              grantedBy: actorId ?? null,
+              createdAt: new Date(),
+            })),
+          )
+          .onConflictDoNothing();
+      }
+    });
+
+    this.auth.invalidateRbacState(profileId, tid);
+    return this.getUserPermissions(profileId.toString(), tenant);
   }
 
   private async ensureRolesExist(roleIds: bigint[], tid?: bigint) {

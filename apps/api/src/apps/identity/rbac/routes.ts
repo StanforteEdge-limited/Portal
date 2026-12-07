@@ -4,17 +4,24 @@ import {
   CreateRoleSchema,
   RbacIdParamsSchema,
   SetRolePermissionsSchema,
+  SetUserPermissionsSchema,
   UpdateRoleSchema,
   type AssignUserRoleIds,
   type CreateRole,
   type RbacIdParams,
   type SetRolePermissions,
+  type SetUserPermissions,
   type UpdateRole,
 } from '@stanforte/contract';
 import { composeGuards, currentTenant, requireAuth, requirePermissions } from '$core/auth/guards';
+import { parseBigIntId } from '$core/utils';
 import { requestBody, requestParams, requestQuery } from '$core/routes';
 
-const guard = composeGuards(requireAuth, requirePermissions('settings.manage'));
+const guard = composeGuards(requireAuth, requirePermissions('settings.manage', 'roles.manage'));
+const userAccessGuard = composeGuards(
+  requireAuth,
+  requirePermissions('settings.manage', 'roles.manage', 'roles.assign', 'users.manage', 'users.create'),
+);
 
 export const RbacRoutes: FastifyPluginAsync = async (fastify) => {
   const rbac = () => fastify.container.rbac;
@@ -56,13 +63,31 @@ export const RbacRoutes: FastifyPluginAsync = async (fastify) => {
       rbac().setRolePermissions(requestParams<RbacIdParams>(request).id, requestBody<SetRolePermissions>(request), currentTenant(request)),
   );
 
-  fastify.get('/permissions', { preHandler: guard }, async (request) => {
+  fastify.get('/permissions', { preHandler: userAccessGuard }, async (request) => {
     const { module, search } = requestQuery<{ module?: string; search?: string }>(request);
     return rbac().listPermissions({ module, search }, currentTenant(request));
   });
 
-  fastify.get('/users/:profileId', { preHandler: guard }, async (request) =>
+  fastify.get('/users/:profileId', { preHandler: userAccessGuard }, async (request) =>
     rbac().getUserRoles(requestParams<{ profileId: string }>(request).profileId, currentTenant(request)),
+  );
+
+  fastify.get('/users/:profileId/permissions', { preHandler: userAccessGuard }, async (request) =>
+    rbac().getUserPermissions(requestParams<{ profileId: string }>(request).profileId, currentTenant(request)),
+  );
+
+  fastify.post(
+    '/users/:profileId/permissions',
+    { preHandler: userAccessGuard, schema: { body: SetUserPermissionsSchema } },
+    async (request) => {
+      const actorId = request.user?.id ? parseBigIntId(String(request.user.id), 'actor id') : null;
+      return rbac().setUserPermissions(
+        requestParams<{ profileId: string }>(request).profileId,
+        requestBody<SetUserPermissions>(request),
+        currentTenant(request),
+        actorId,
+      );
+    },
   );
 
   fastify.post(

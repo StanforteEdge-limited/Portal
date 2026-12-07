@@ -65,11 +65,47 @@ function sendCompressed(req, res, status, contentType, body, cacheControl) {
   }
 }
 
+const API_UPSTREAM_URL = (process.env.API_UPSTREAM_URL || "http://api:3000").replace(/\/+$/, "");
+
+function proxyToApi(req, res, rawUrl) {
+  const target = new URL(rawUrl, API_UPSTREAM_URL);
+  const headers = { ...req.headers, host: target.host };
+  const upstreamReq = http.request(
+    {
+      hostname: target.hostname,
+      port: target.port || 80,
+      path: `${target.pathname}${target.search}`,
+      method: req.method,
+      headers,
+    },
+    (upstreamRes) => {
+      res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
+      upstreamRes.pipe(res);
+    },
+  );
+  upstreamReq.on("error", (err) => {
+    console.error("[SSR API proxy error]", err);
+    if (!res.headersSent) {
+      res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ message: "Upstream API unavailable" }));
+    } else {
+      res.end();
+    }
+  });
+  req.pipe(upstreamReq);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const rawUrl = req.url || "/";
     const urlObj = new URL(rawUrl, "http://localhost");
     const pathname = decodeURIComponent(urlObj.pathname);
+
+    // 0. Reverse-proxy same-origin API and upload routes to the backend service
+    if (pathname === "/v1" || pathname.startsWith("/v1/") || pathname.startsWith("/uploads/")) {
+      proxyToApi(req, res, rawUrl);
+      return;
+    }
 
     // 1. Static asset lookup inside dist/client (prevent path traversal)
     const safeRel = pathname.replace(/^\/+/, "");

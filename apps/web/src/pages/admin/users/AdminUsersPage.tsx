@@ -71,13 +71,19 @@ export default function AdminUsersPage() {
   const activePercent = total > 0 ? Math.round((active / total) * 100) : 100;
 
   return (
-    <PortalLayout activeNav="Employees">
+    <PortalLayout activeNav="User Accounts">
       <div className="space-y-6 max-w-[1440px] mx-auto pb-12">
         <PageHeader
-          title="Workforce directory"
-          description="Manage organization members, account types, and access status"
+          title="User accounts & identity"
+          description="IT provisioning for work emails, login invitations, account status, roles, and granular permissions"
           actions={
             <div className="flex items-center gap-2">
+              <Link
+                to="/hr/employees"
+                className="inline-flex items-center gap-2 h-9 px-3 rounded-lg border border-neutral-900/[0.10] bg-white hover:bg-neutral-50 text-xs font-medium text-neutral-700 transition-colors duration-150"
+              >
+                <span>HR Employees</span>
+              </Link>
               <button
                 type="button"
                 onClick={() => navigate("/admin/users/bulk")}

@@ -73,7 +73,22 @@ export const userRole = pgTable("sta_user_roles", {
 export type UserRole = typeof userRole.$inferSelect;
 export type NewUserRole = typeof userRole.$inferInsert;
 
-export const modules_identity_rbacRelations = defineRelationsPart({ role, permission, rolePermission, userRole, profile, organization, tenant }, (r) => ({
+export const userPermission = pgTable("sta_user_permissions", {
+  id: bigserial("id", { mode: 'bigint' }).primaryKey(),
+  tenantId: bigint("tenant_id", { mode: 'bigint' }).notNull().references(() => tenant.id, { onDelete: 'cascade' }),
+  profileId: bigint("profile_id", { mode: 'bigint' }).notNull().references(() => profile.id, { onDelete: 'cascade' }),
+  permissionId: bigint("permission_id", { mode: 'bigint' }).notNull().references(() => permission.id, { onDelete: 'cascade' }),
+  grantedBy: bigint("granted_by", { mode: 'bigint' }).references(() => profile.id, { onDelete: 'set null' }),
+  createdAt: timestamp("created_at", { mode: 'date', precision: 6 }).defaultNow().notNull(),
+}, (table) => [
+    uniqueIndex("user_permission_tenant_profile_perm_unique").on(table.tenantId, table.profileId, table.permissionId),
+    index("userPermission_index_tenantId_profileId").on(table.tenantId, table.profileId),
+]);
+
+export type UserPermission = typeof userPermission.$inferSelect;
+export type NewUserPermission = typeof userPermission.$inferInsert;
+
+export const modules_identity_rbacRelations = defineRelationsPart({ role, permission, rolePermission, userRole, userPermission, profile, organization, tenant }, (r) => ({
   role: {
     permissions: r.many.permission({
       from: r.role.id.through(r.rolePermission.roleId),
@@ -96,5 +111,10 @@ export const modules_identity_rbacRelations = defineRelationsPart({ role, permis
     profile: r.one.profile({ from: r.userRole.profileId, to: r.profile.id, optional: false }),
     role: r.one.role({ from: r.userRole.roleId, to: r.role.id, optional: false }),
     organization: r.one.organization({ from: r.userRole.organizationId, to: r.organization.id }),
+  },
+  userPermission: {
+    tenant: r.one.tenant({ from: r.userPermission.tenantId, to: r.tenant.id, optional: false }),
+    profile: r.one.profile({ from: r.userPermission.profileId, to: r.profile.id, optional: false }),
+    permission: r.one.permission({ from: r.userPermission.permissionId, to: r.permission.id, optional: false }),
   },
 }));

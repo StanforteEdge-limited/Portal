@@ -253,6 +253,37 @@ export async function listRequestGroups(): Promise<RequestGroupOption[]> {
   return (res as any)?.data?.items ?? [];
 }
 
+export async function createRequestGroup(payload: {
+  name: string;
+  code: string;
+  description?: string;
+}) {
+  return httpRequest<any>("/requests/groups", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateRequestGroup(
+  id: string,
+  payload: {
+    name?: string;
+    code?: string;
+    description?: string;
+  },
+) {
+  return httpRequest<any>(`/requests/groups/${id}`, {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function deleteRequestGroup(id: string) {
+  return httpRequest<{ success: boolean }>(`/requests/groups/${id}`, {
+    method: "DELETE",
+  });
+}
+
 export async function listCategories(groupId?: string): Promise<RequestCategoryOption[]> {
   const suffix = groupId ? `?group_id=${groupId}` : "";
   const res = await httpRequest<any>(`/requests/categories${suffix}`);

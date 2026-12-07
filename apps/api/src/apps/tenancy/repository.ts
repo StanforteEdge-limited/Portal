@@ -1,5 +1,6 @@
 import {
   CreateWorkspace,
+  SeedWorkspaceTemplate,
   UpdateTenant,
 } from '@stanforte/contract';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +10,16 @@ import { form, formField } from '$apps/hr/forms/model';
 import { policy } from '$apps/hr/policies/model';
 import { taxonomy, taxonomyTerm } from '$apps/hr/taxonomy/model';
 import { workflow, workflowStep, workflowStepApprover, workflowTransition } from '$apps/hr/workflow/model';
+import { requestCategory, requestGroup, requestType } from '$apps/hr/requests/model';
+import { group } from '$apps/communication/groups/model';
+import { department } from '$apps/hr/departments/model';
+import {
+  ORGANIZATION_SEED_TEMPLATES,
+  findOrganizationTemplate,
+  serializeTemplateSummary,
+  type OrganizationSeedTemplate,
+  type SeedTemplateSectionKey,
+} from './templates';
 
 import { and, asc, eq, inArray, SQL, sql, count, isNull, or } from 'drizzle-orm';
 import { AppDb, DbService } from '$core/db';
@@ -488,6 +499,21 @@ async createWorkspace(dto: CreateWorkspace) {
           ).onConflictDoNothing();
         }
 
+        let templateSeeded: Record<string, unknown> | null = null;
+        if (dto.template_key) {
+          const tpl = findOrganizationTemplate(dto.template_key);
+          if (tpl) {
+            templateSeeded = await this.applyOrganizationTemplateTx(
+              tx,
+              tenantRecord.id,
+              defaultOrganization.id,
+              tpl,
+              undefined,
+              owner.id,
+            );
+          }
+        }
+
         return {
           tenant_id: tenantRecord.id.toString(),
           name: tenantRecord.name,
@@ -498,6 +524,7 @@ async createWorkspace(dto: CreateWorkspace) {
           role: adminRoles.length > 0 ? 'administrator' : 'owner',
           verification_required: true,
           defaults,
+          template_seeded: templateSeeded,
         };
       }),
     );
@@ -526,6 +553,374 @@ async createWorkspace(dto: CreateWorkspace) {
         async (tx) => ({ success: true, ...(await this.cloneTemplates(tx, context.tenantId)) }),
       ),
     );
+  }
+
+  listTemplates() {
+    return {
+      items: ORGANIZATION_SEED_TEMPLATES.map(serializeTemplateSummary),
+    };
+  }
+
+  async seedTemplate(context: TenantContext, dto: SeedWorkspaceTemplate, actorId?: bigint | null) {
+    const tpl = findOrganizationTemplate(dto.template_key);
+    if (!tpl) {
+      throw new BadRequestException(`Unknown organization template: ${dto.template_key}`);
+    }
+
+    return this.tenantContext.runSystem('workspace.seedTemplate', () =>
+      this.db.client.transaction(async (tx) => {
+        const [primaryLink] = await tx
+          .select({ organizationId: tenantOrganization.organizationId })
+          .from(tenantOrganization)
+          .where(eq(tenantOrganization.tenantId, context.tenantId))
+          .limit(1);
+
+        const summary = await this.applyOrganizationTemplateTx(
+          tx,
+          context.tenantId,
+          primaryLink?.organizationId ?? null,
+          tpl,
+          dto.sections as SeedTemplateSectionKey[] | undefined,
+          actorId ?? null,
+        );
+
+        return {
+          success: true,
+          template: serializeTemplateSummary(tpl),
+          summary,
+        };
+      }),
+    );
+  }
+
+  private makeScopedCode(baseCode: string, tenantId: bigint, maxLen = 20): string {
+    const cleanBase = baseCode.replace(/[^A-Za-z0-9_]/g, '').toUpperCase();
+    const suffix = `_${tenantId.toString()}`;
+    if (cleanBase.length + suffix.length <= maxLen) {
+      return `${cleanBase}${suffix}`;
+    }
+    const trimmed = cleanBase.slice(0, Math.max(1, maxLen - suffix.length));
+    return `${trimmed}${suffix}`;
+  }
+
+  private async applyOrganizationTemplateTx(
+    tx: Parameters<Parameters<AppDb['transaction']>[0]>[0],
+    tenantId: bigint,
+    organizationId: bigint | null,
+    tpl: OrganizationSeedTemplate,
+    sections?: SeedTemplateSectionKey[],
+    actorId: bigint | null = null,
+  ) {
+    const enabled = new Set<SeedTemplateSectionKey>(
+      sections && sections.length > 0
+        ? sections
+        : ['modules', 'categories', 'request_types', 'taxonomies', 'groups', 'departments'],
+    );
+    // Categories require their parent modules; request types require categories & modules
+    if (enabled.has('request_types')) {
+      enabled.add('categories');
+      enabled.add('modules');
+    }
+    if (enabled.has('categories')) {
+      enabled.add('modules');
+    }
+
+    const summary = {
+      modules: { created: 0, skipped: 0 },
+      categories: { created: 0, skipped: 0 },
+      request_types: { created: 0, skipped: 0 },
+      taxonomies: { created: 0, skipped: 0, terms_created: 0 },
+      groups: { created: 0, skipped: 0 },
+      departments: { created: 0, skipped: 0 },
+    };
+
+    const now = new Date();
+
+    // 1. Request Modules (sta_request_groups), Categories (sta_request_categories), Request Types (sta_request_types)
+    if (enabled.has('modules')) {
+      const existingGroups = await tx
+        .select()
+        .from(requestGroup)
+        .where(eq(requestGroup.tenantId, tenantId));
+      const groupByName = new Map<string, { id: string; name: string }>(
+        existingGroups.map((g) => [g.name.trim().toLowerCase(), { id: g.id, name: g.name }]),
+      );
+
+      for (const mod of tpl.modules) {
+        let groupRow: { id: string; name: string } | undefined = groupByName.get(mod.name.trim().toLowerCase());
+        if (!groupRow) {
+          const code = this.makeScopedCode(mod.code, tenantId, 20);
+          const [existingByCode] = await tx
+            .select()
+            .from(requestGroup)
+            .where(eq(requestGroup.code, code))
+            .limit(1);
+          if (existingByCode && existingByCode.tenantId === tenantId) {
+            groupRow = existingByCode;
+            summary.modules.skipped += 1;
+          } else {
+            const finalCode = existingByCode
+              ? this.makeScopedCode(`${mod.code}${randomUUID().slice(0, 3)}`, tenantId, 20)
+              : code;
+            const [inserted] = await tx
+              .insert(requestGroup)
+              .values({
+                id: randomUUID(),
+                tenantId,
+                organizationId,
+                name: mod.name,
+                code: finalCode,
+                description: mod.description,
+                isActive: true,
+                createdAt: now,
+                updatedAt: now,
+              })
+              .returning();
+            groupRow = inserted;
+            groupByName.set(mod.name.trim().toLowerCase(), inserted);
+            summary.modules.created += 1;
+          }
+        } else {
+          summary.modules.skipped += 1;
+        }
+
+        if (!enabled.has('categories') || !groupRow) continue;
+
+        const existingCats = await tx
+          .select()
+          .from(requestCategory)
+          .where(eq(requestCategory.groupId, groupRow.id));
+        const catByName = new Map<string, { id: string; name: string }>(
+          existingCats.map((c) => [c.name.trim().toLowerCase(), { id: c.id, name: c.name }]),
+        );
+
+        for (let idx = 0; idx < mod.categories.length; idx += 1) {
+          const catSpec = mod.categories[idx];
+          let catRow: { id: string; name: string } | undefined = catByName.get(catSpec.name.trim().toLowerCase());
+          if (!catRow) {
+            const catCode = this.makeScopedCode(catSpec.code, tenantId, 20);
+            const [existingCatByCode] = await tx
+              .select()
+              .from(requestCategory)
+              .where(eq(requestCategory.code, catCode))
+              .limit(1);
+            const finalCatCode = existingCatByCode
+              ? this.makeScopedCode(`${catSpec.code}${randomUUID().slice(0, 3)}`, tenantId, 20)
+              : catCode;
+            const [insertedCat] = await tx
+              .insert(requestCategory)
+              .values({
+                id: randomUUID(),
+                groupId: groupRow.id,
+                name: catSpec.name,
+                code: finalCatCode,
+                description: catSpec.description,
+                sortOrder: idx,
+                isActive: true,
+                createdAt: now,
+                updatedAt: now,
+              })
+              .returning();
+            catRow = insertedCat;
+            catByName.set(catSpec.name.trim().toLowerCase(), insertedCat);
+            summary.categories.created += 1;
+          } else {
+            summary.categories.skipped += 1;
+          }
+
+          if (!enabled.has('request_types') || !catRow) continue;
+
+          const existingTypes = await tx
+            .select()
+            .from(requestType)
+            .where(eq(requestType.categoryId, catRow.id));
+          const typeByPrefix = new Set(existingTypes.map((rt) => rt.codePrefix.trim().toUpperCase()));
+          const typeByName = new Set(existingTypes.map((rt) => rt.name.trim().toLowerCase()));
+
+          for (const rtSpec of catSpec.requestTypes) {
+            const prefix = rtSpec.codePrefix.slice(0, 10).toUpperCase();
+            if (typeByPrefix.has(prefix) || typeByName.has(rtSpec.name.trim().toLowerCase())) {
+              summary.request_types.skipped += 1;
+              continue;
+            }
+            await tx.insert(requestType).values({
+              id: randomUUID(),
+              categoryId: catRow.id,
+              name: rtSpec.name,
+              codePrefix: prefix,
+              description: rtSpec.description,
+              workflowType: rtSpec.workflowType ?? 'standard',
+              handlerRoleLabel: rtSpec.handlerRoleLabel ?? null,
+              isActive: true,
+              sequenceCounter: 0,
+              createdAt: now,
+              updatedAt: now,
+            });
+            typeByPrefix.add(prefix);
+            typeByName.add(rtSpec.name.trim().toLowerCase());
+            summary.request_types.created += 1;
+          }
+        }
+      }
+    }
+
+    // 2. Taxonomies & Terms (sta_taxonomies + sta_taxonomy_terms)
+    if (enabled.has('taxonomies')) {
+      const existingTaxonomies = await tx
+        .select()
+        .from(taxonomy)
+        .where(eq(taxonomy.tenantId, tenantId));
+      const taxByKey = new Map<string, { id: string; key: string }>(
+        existingTaxonomies.map((t) => [t.key.trim().toLowerCase(), { id: t.id, key: t.key }]),
+      );
+
+      for (const taxSpec of tpl.taxonomies) {
+        let taxRow: { id: string; key: string } | undefined = taxByKey.get(taxSpec.key.trim().toLowerCase());
+        if (!taxRow) {
+          const [insertedTax] = await tx
+            .insert(taxonomy)
+            .values({
+              id: randomUUID(),
+              tenantId,
+              key: taxSpec.key,
+              name: taxSpec.name,
+              description: taxSpec.description,
+              module: taxSpec.module,
+              renderType: taxSpec.renderType ?? 'select',
+              isActive: true,
+              createdAt: now,
+              updatedAt: now,
+            })
+            .returning();
+          taxRow = insertedTax;
+          taxByKey.set(taxSpec.key.trim().toLowerCase(), insertedTax);
+          summary.taxonomies.created += 1;
+        } else {
+          summary.taxonomies.skipped += 1;
+        }
+
+        if (taxRow && taxSpec.terms.length > 0) {
+          const existingTerms = await tx
+            .select({ value: taxonomyTerm.value })
+            .from(taxonomyTerm)
+            .where(eq(taxonomyTerm.taxonomyId, taxRow.id));
+          const existingValues = new Set(existingTerms.map((t) => t.value.trim().toLowerCase()));
+          const toInsert = taxSpec.terms
+            .map((term, idx) => ({
+              id: randomUUID(),
+              tenantId,
+              taxonomyId: taxRow.id,
+              value: term.value,
+              label: term.label,
+              sortOrder: idx,
+              isActive: true,
+              createdAt: now,
+              updatedAt: now,
+            }))
+            .filter((t) => !existingValues.has(t.value.trim().toLowerCase()));
+
+          if (toInsert.length > 0) {
+            await tx.insert(taxonomyTerm).values(toInsert).onConflictDoNothing();
+            summary.taxonomies.terms_created += toInsert.length;
+          }
+        }
+      }
+    }
+
+    // 3. Organization Groups / Teams (sta_groups)
+    if (enabled.has('groups')) {
+      const existingOrgGroups = await tx
+        .select({ name: group.name })
+        .from(group)
+        .where(eq(group.tenantId, tenantId));
+      const existingNames = new Set(existingOrgGroups.map((g) => g.name.trim().toLowerCase()));
+
+      for (const gSpec of tpl.groups) {
+        if (existingNames.has(gSpec.name.trim().toLowerCase())) {
+          summary.groups.skipped += 1;
+          continue;
+        }
+        await tx.insert(group).values({
+          tenantId,
+          organizationId,
+          name: gSpec.name,
+          type: gSpec.type,
+          description: gSpec.description,
+          isActive: true,
+          createdBy: actorId,
+          updatedBy: actorId,
+          createdAt: now,
+          updatedAt: now,
+        });
+        existingNames.add(gSpec.name.trim().toLowerCase());
+        summary.groups.created += 1;
+      }
+    }
+
+    // 4. Departments (sta_departments)
+    if (enabled.has('departments')) {
+      const existingDepts = await tx
+        .select({ code: department.code, name: department.name })
+        .from(department)
+        .where(eq(department.tenantId, tenantId));
+      const existingCodes = new Set(existingDepts.map((d) => d.code.trim().toUpperCase()));
+      const existingNames = new Set(existingDepts.map((d) => d.name.trim().toLowerCase()));
+
+      for (const dSpec of tpl.departments) {
+        if (
+          existingCodes.has(dSpec.code.trim().toUpperCase()) ||
+          existingNames.has(dSpec.name.trim().toLowerCase())
+        ) {
+          summary.departments.skipped += 1;
+          continue;
+        }
+        await tx.insert(department).values({
+          id: randomUUID(),
+          tenantId,
+          organizationId,
+          name: dSpec.name,
+          code: dSpec.code.trim().toUpperCase(),
+          description: dSpec.description,
+          isActive: true,
+          createdBy: actorId,
+          updatedBy: actorId,
+          createdAt: now,
+          updatedAt: now,
+        });
+        existingCodes.add(dSpec.code.trim().toUpperCase());
+        existingNames.add(dSpec.name.trim().toLowerCase());
+        summary.departments.created += 1;
+      }
+    }
+
+    // 5. Record applied template in tenant metadata
+    const [tenantRow] = await tx
+      .select({ metadata: tenant.metadata })
+      .from(tenant)
+      .where(eq(tenant.id, tenantId))
+      .limit(1);
+    const currentMeta =
+      tenantRow?.metadata && typeof tenantRow.metadata === 'object'
+        ? (tenantRow.metadata as Record<string, unknown>)
+        : {};
+    const prevApplied = Array.isArray(currentMeta.applied_templates)
+      ? currentMeta.applied_templates.filter((v): v is string => typeof v === 'string')
+      : [];
+    const nextApplied = Array.from(new Set([...prevApplied, tpl.key]));
+    await tx
+      .update(tenant)
+      .set({
+        metadata: {
+          ...currentMeta,
+          applied_templates: nextApplied,
+          last_template_seeded: tpl.key,
+          last_template_seeded_at: now.toISOString(),
+        },
+        updatedAt: now,
+      })
+      .where(eq(tenant.id, tenantId));
+
+    return summary;
   }
 
   private async cloneTemplates(tx: Parameters<Parameters<AppDb['transaction']>[0]>[0], tenantId: bigint) {

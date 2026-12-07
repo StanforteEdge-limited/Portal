@@ -63,3 +63,9 @@ export const SetRolePermissionsSchema = Type.Object({
   permission_ids: Type.Array(IdSchema, { minItems: 1 }),
 });
 export type SetRolePermissions = Static<typeof SetRolePermissionsSchema>;
+
+export const SetUserPermissionsSchema = Type.Object({
+  permission_ids: Type.Optional(Type.Array(IdSchema)),
+  permission_slugs: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 50 }))),
+});
+export type SetUserPermissions = Static<typeof SetUserPermissionsSchema>;

@@ -5,12 +5,14 @@ import {
   CreateWorkspaceSchema,
   DecommissionTenantSchema,
   InviteTenantMemberSchema,
+  SeedWorkspaceTemplateSchema,
   TransferOwnershipSchema,
   UpdateTenantSchema,
   type AssignTenantRoles,
   type CreateWorkspace,
   type DecommissionTenant,
   type InviteTenantMember,
+  type SeedWorkspaceTemplate,
   type TransferOwnership,
   type UpdateTenant,
 } from '@stanforte/contract';
@@ -104,5 +106,17 @@ export const TenancyRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.post('/bootstrap-defaults', { preHandler: [requireAuth, requirePermissions(tenancyPermissions.write)] }, async (request) =>
     inTenant(request, () => tenancy().bootstrapDefaults(currentTenant(request))),
+  );
+
+  fastify.get('/templates', async () => tenancy().listTemplates());
+
+  fastify.post(
+    '/seed-template',
+    { preHandler: [requireAuth, requirePermissions(tenancyPermissions.write)], schema: { body: SeedWorkspaceTemplateSchema } },
+    async (request) =>
+      inTenant(request, () => {
+        const actorId = request.user?.id ? parseBigIntId(String(request.user.id), 'actor id') : null;
+        return tenancy().seedTemplate(currentTenant(request), requestBody<SeedWorkspaceTemplate>(request), actorId);
+      }),
   );
 };

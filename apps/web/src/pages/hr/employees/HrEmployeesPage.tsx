@@ -33,7 +33,7 @@ import { formatDate } from "@stanforte/shared";
 
 export default function HrEmployeesPage() {
   const { user } = useAuth();
-  const canManage = usePermission(["hr.manage"]);
+  const canManage = usePermission(["hr.manage", "hr.employees.create", "hr.employees.update", "employees.manage"]);
   const { data: profile } = useCachedQuery(
     "hr:profile:directory",
     () => getWorkspaceProfile(),
@@ -179,8 +179,8 @@ export default function HrEmployeesPage() {
       <div className="space-y-6">
         {/* Modern Unified Page Header (No Breadcrumbs) */}
         <PageHeader
-          title="Workforce Directory"
-          description="Browse staff profiles, departmental assignments, employment contracts, and contact directories."
+          title="Employee Management (HR)"
+          description="Manage HR employee records, job profiles, departments, and onboarding for IT-provisioned user accounts."
           icon={Users}
           iconColor="bg-orange-50 text-[#C2410C]"
           actions={

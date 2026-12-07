@@ -17,12 +17,29 @@ export const CreateWorkspaceSchema = Type.Object({
   name: Type.String({ minLength: 2 }),
   slug: Type.Optional(Type.String()),
   plan: Type.Optional(Type.String()),
+  template_key: Type.Optional(Type.String({ maxLength: 60 })),
   email: EmailSchema,
   first_name: Type.Optional(Type.String()),
   last_name: Type.Optional(Type.String()),
   password: PasswordSchema,
 });
 export type CreateWorkspace = Static<typeof CreateWorkspaceSchema>;
+
+export const SeedTemplateSectionSchema = Type.Union([
+  Type.Literal('modules'),
+  Type.Literal('categories'),
+  Type.Literal('request_types'),
+  Type.Literal('taxonomies'),
+  Type.Literal('groups'),
+  Type.Literal('departments'),
+]);
+export type SeedTemplateSection = Static<typeof SeedTemplateSectionSchema>;
+
+export const SeedWorkspaceTemplateSchema = Type.Object({
+  template_key: Type.String({ minLength: 2, maxLength: 60 }),
+  sections: Type.Optional(Type.Array(SeedTemplateSectionSchema)),
+});
+export type SeedWorkspaceTemplate = Static<typeof SeedWorkspaceTemplateSchema>;
 
 /** Form payload used by clients before confirm_password is removed for the API. */
 export const CreateWorkspaceFormSchema = Type.Object({
