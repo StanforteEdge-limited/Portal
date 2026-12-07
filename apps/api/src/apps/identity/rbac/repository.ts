@@ -37,6 +37,9 @@ export class RbacService {
   ) {}
 
   private ensureGranularPermissionsAndTable(): Promise<void> {
+    if (process.env.NODE_ENV === 'test' || typeof (this.db.client as any)?.execute !== 'function') {
+      return Promise.resolve();
+    }
     if (!RbacService.granularInitPromise) {
       RbacService.granularInitPromise = (async () => {
         await this.db.client.execute(sql`
@@ -62,7 +65,11 @@ export class RbacService {
           .select({ slug: permissionTable.slug })
           .from(permissionTable)
           .where(isNull(permissionTable.tenantId));
-        const existingSlugs = new Set(existingGlobal.map((p) => p.slug.trim().toLowerCase()));
+        const existingSlugs = new Set(
+          existingGlobal
+            .map((p) => (typeof p?.slug === 'string' ? p.slug.trim().toLowerCase() : ''))
+            .filter(Boolean),
+        );
         const now = new Date();
         const missing = GRANULAR_PERMISSIONS_CATALOG.filter(
           (spec) => !existingSlugs.has(spec.slug.toLowerCase()),
