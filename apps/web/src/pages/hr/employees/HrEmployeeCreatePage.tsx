@@ -115,7 +115,8 @@ export default function HrEmployeeCreatePage() {
                 first_name: firstName.trim(),
                 last_name: lastName.trim(),
                 type: "staff",
-                status: "pending_invite",
+                status: "pending",
+                send_invite: true,
                 organization_id: primaryOrgId || undefined,
             });
 
@@ -154,6 +155,7 @@ export default function HrEmployeeCreatePage() {
         try {
             setSubmitting(true);
             const result = await hrApi.createEmployee({
+                user_id: selectedUser?.id,
                 first_name: firstName.trim(),
                 last_name: lastName.trim(),
                 email: email.trim(),

@@ -23,8 +23,13 @@ export class MailQueueService {
   }
 
   private serialize(input: QueuedMailInput): QueuedMailInput {
-    if (!input.attachments?.length) return input;
-    const attachments = input.attachments.map((attachment) => {
+    const normalized: QueuedMailInput = {
+      ...input,
+      ...(typeof input.userId === 'bigint' ? { userId: input.userId.toString() } : {}),
+      ...(typeof input.notifiableId === 'bigint' ? { notifiableId: input.notifiableId.toString() } : {}),
+    };
+    if (!normalized.attachments?.length) return normalized;
+    const attachments = normalized.attachments.map((attachment) => {
       if (Buffer.isBuffer(attachment.content)) {
         return {
           ...attachment,
@@ -34,7 +39,7 @@ export class MailQueueService {
       }
       return attachment;
     });
-    return { ...input, attachments };
+    return { ...normalized, attachments };
   }
 }
 

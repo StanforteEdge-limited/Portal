@@ -149,27 +149,43 @@ export const UsersRoutes: FastifyPluginAsync = async (fastify) => {
 /** Mounted at `/v1/admin/users`, so these paths keep the admin prefix. */
 export const AdminRoutes: FastifyPluginAsync = async (fastify) => {
   const admin = () => fastify.container.admin;
-  const guard = composeGuards(requireAuth, requirePermissions('users.manage'));
+  const listGuard = composeGuards(
+    requireAuth,
+    requirePermissions(
+      'users.view',
+      'users.create',
+      'users.update',
+      'users.manage',
+      'hr.employees.view',
+      'hr.employees.create',
+      'hr.manage',
+      'employees.manage',
+    ),
+  );
+  const viewGuard = composeGuards(requireAuth, requirePermissions('users.view', 'users.update', 'users.manage'));
+  const createGuard = composeGuards(requireAuth, requirePermissions('users.create', 'users.manage'));
+  const updateGuard = composeGuards(requireAuth, requirePermissions('users.update', 'users.manage'));
+  const statusGuard = composeGuards(requireAuth, requirePermissions('users.deactivate', 'users.update', 'users.manage'));
 
-  fastify.get('/', { preHandler: guard, schema: { querystring: UsersListQuerySchema } }, async (request) =>
+  fastify.get('/', { preHandler: listGuard, schema: { querystring: UsersListQuerySchema } }, async (request) =>
     admin().listUsers(requestQuery<UsersListQuery>(request), currentTenant(request)),
   );
 
-  fastify.get('/:id', { preHandler: guard, schema: { params: UserIdParamsSchema } }, async (request) =>
+  fastify.get('/:id', { preHandler: viewGuard, schema: { params: UserIdParamsSchema } }, async (request) =>
     admin().getUser(requestParams<UserIdParams>(request).id, currentTenant(request)),
   );
 
-  fastify.post('/', { preHandler: guard, schema: { body: CreateAdminUserSchema } }, async (request) =>
+  fastify.post('/', { preHandler: createGuard, schema: { body: CreateAdminUserSchema } }, async (request) =>
     admin().createUser(requestBody<CreateAdminUser>(request), currentTenant(request)),
   );
 
-  fastify.post('/bulk', { preHandler: guard, schema: { body: BulkCreateUsersSchema } }, async (request) =>
+  fastify.post('/bulk', { preHandler: createGuard, schema: { body: BulkCreateUsersSchema } }, async (request) =>
     admin().createBulkUsers(requestBody<BulkCreateUsers>(request).users, currentTenant(request)),
   );
 
   fastify.post(
     '/:id',
-    { preHandler: guard, schema: { params: UserIdParamsSchema, body: UpdateAdminUserSchema } },
+    { preHandler: updateGuard, schema: { params: UserIdParamsSchema, body: UpdateAdminUserSchema } },
     async (request) =>
       admin().updateUser(
         requestParams<UserIdParams>(request).id,
@@ -180,7 +196,7 @@ export const AdminRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.post(
     '/:id/status',
-    { preHandler: guard, schema: { params: UserIdParamsSchema, body: UpdateUserStatusSchema } },
+    { preHandler: statusGuard, schema: { params: UserIdParamsSchema, body: UpdateUserStatusSchema } },
     async (request) =>
       admin().updateStatus(
         requestParams<UserIdParams>(request).id,
